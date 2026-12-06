@@ -46,7 +46,7 @@ export const profile = {
    */
   builtWith: {
     short: "Designed and directed by Jesse. Coded with Claude Code, an AI pair programmer.",
-    long: "I designed and directed this site, and it was coded with Claude Code, an AI pair programmer. I chose the ideas, the look, and every change, tested each one, and sent back what was not right. The code is open on GitHub with comments explaining how every piece works, so you can see exactly what was built and how.",
+    long: "I designed and directed this site, and it was coded with Claude Code, an AI pair programmer. I chose the ideas, the look, and every change, tested each one, and sent back what was not right. The full source is public on GitHub. Every file is commented in plain language, with step by step walkthroughs of the logic, so anyone can follow how it works, including me.",
   },
 } as const;
 
