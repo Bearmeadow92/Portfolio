@@ -188,7 +188,7 @@ export function Contact() {
                 {field("name", "Name", { autoComplete: "name", placeholder: "Ada Lovelace" })}
                 {field("email", "Email", { type: "email", autoComplete: "email", placeholder: "ada@company.com" })}
               </div>
-              {field("subject", "Subject (optional)", { placeholder: "Software engineer role" })}
+              {field("subject", "Subject (optional)", { placeholder: "Software or security role" })}
               <div>
                 <label htmlFor="c-message" className="label mb-2 block opacity-70">Message</label>
                 <textarea

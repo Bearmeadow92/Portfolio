@@ -14,7 +14,6 @@ export interface TimelineEntry {
 
 export const timeline: readonly TimelineEntry[] = [
   { period: "Before", title: "U.S. Marine Corps", org: "Where the discipline started" },
-  { period: "The grind", title: "Home lab, self taught", org: "One broken server at a time" },
   { period: "May 2026", title: "B.S. Cybersecurity", org: "Southern New Hampshire University" },
-  { period: "Now", title: "Open to work", org: "Looking for software, security, and full stack roles" },
+  { period: "Now", title: "Open to work", org: "Job hunting full time for software, security, and full stack roles" },
 ];
