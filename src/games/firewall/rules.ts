@@ -24,6 +24,10 @@ export const CORE_R = 30;
 
 /** Small, fast seeded random number generator (mulberry32), so maps are reproducible. */
 export function mulberry32(seed: number) {
+  // Math.random cannot be seeded, so the same seed would not give the same map twice.
+  // mulberry32 keeps 32 bits of state and scrambles them with multiplies (Math.imul does
+  // true 32-bit integer multiplication), shifts and XORs. Dividing by 2^32 turns the
+  // result into a float in [0, 1), like Math.random. Not cryptographic, just fast.
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -92,6 +96,8 @@ export function buildGraph(seed: number): Graph {
     const ids: number[] = [];
     const offset = rng() * Math.PI * 2;
     for (let i = 0; i < n; i++) {
+      // Space n nodes evenly around the ring, then nudge each angle and radius a little,
+      // so the map looks organic instead of perfectly geometric.
       const angle = offset + (i / n) * Math.PI * 2 + (rng() - 0.5) * 0.25;
       const radius = ry * (0.92 + rng() * 0.16);
       const id = nodes.length;
@@ -127,6 +133,9 @@ export function buildGraph(seed: number): Graph {
     // Walk out along the ray until it leaves the inset play area.
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
+    // Ray to box intersection: how far along the ray (from the center) until it hits the
+    // left or right edge (tx) and the top or bottom edge (ty). The nearer one is where the
+    // ray leaves the map. 1e-6 avoids dividing by zero for straight up or sideways rays.
     const tx = (dx > 0 ? W - 18 - CX : 18 - CX) / (dx || 1e-6);
     const ty = (dy > 0 ? PLAY_H - 18 - CY : 18 - CY) / (dy || 1e-6);
     const t = Math.min(Math.abs(tx), Math.abs(ty));
@@ -143,6 +152,14 @@ export function buildGraph(seed: number): Graph {
 
 /** Dijkstra from the core. O(n^2) with a plain array, ideal for a graph this small. */
 export function shortestPaths(nodes: GraphNode[]): Float64Array {
+  // How Dijkstra works: every node starts infinitely far from the core except the core
+  // itself. Repeatedly take the closest node not yet finalized, mark it done, and see if
+  // going through it gives any neighbor a shorter route. With a heap this is
+  // O(E log V); with ~40 nodes, a plain linear scan for the minimum is simpler and fast.
+  //
+  // The result is a "distance field": for every node, its distance to the core. Threats
+  // never search for a path at run time. At each node they just step to a neighbor with
+  // a smaller distance, which always leads to the core. That makes routing O(degree).
   const dist = new Float64Array(nodes.length).fill(Infinity);
   const done = new Uint8Array(nodes.length);
   dist[0] = 0;
@@ -169,6 +186,7 @@ export function nextHop(graph: Graph, from: number, rng: () => number = Math.ran
   const options = graph.nodes[from]!.links.filter((n) => graph.dist[n]! < here);
   if (options.length === 0) return 0;
   const best = Math.min(...options.map((n) => graph.dist[n]!));
+  // The +1 keeps a little slack for neighbors at almost exactly the same distance.
   const good = options.filter((n) => graph.dist[n]! <= best * 1.3 + 1);
   return good[Math.floor(rng() * good.length)]!;
 }
@@ -256,6 +274,9 @@ export function waveConfig(wave: number): WaveConfig {
     ["poly", wave >= 6 ? 9 : 0],
     ["botnet", wave >= 7 ? 8 : 0],
   ];
+  // Turn the weights into a cumulative table. Example: weights legit 30, exploit 34,
+  // worm 10 (total 74) become bounds 0.41, 0.86, 1.0. A roll of 0.5 falls in the second
+  // band, so it spawns an exploit. One random number picks a weighted kind.
   const total = weights.reduce((sum, [, w]) => sum + w, 0);
   let running = 0;
   const table = weights
@@ -264,6 +285,7 @@ export function waveConfig(wave: number): WaveConfig {
       running += w / total;
       return [kind, running] as const;
     });
+  // Wave 5 is ransomware, 10 rootkit, 15 zero-day, 20 ransomware again, and so on.
   const boss = wave % 5 === 0 ? BOSS_ORDER[(wave / 5 - 1) % BOSS_ORDER.length]! : null;
   return {
     wave,
@@ -428,9 +450,13 @@ const VALID_RESEARCH = new Set<string>(RESEARCH.map((r) => r.id));
  * untrusted input: unknown or duplicate ids are dropped and points are clamped to 0..999.
  */
 export function sanitizeLab(raw: unknown): Lab {
+  // The same mindset as validating a web form on the server: never assume stored data
+  // has the right shape. Anything unexpected falls back to a safe default instead of
+  // crashing the game or granting unearned research.
   const obj = (typeof raw === "object" && raw !== null ? raw : {}) as Partial<Record<keyof Lab, unknown>>;
   const points = typeof obj.points === "number" && Number.isFinite(obj.points) ? Math.max(0, Math.min(999, Math.floor(obj.points))) : 0;
   const owned = Array.isArray(obj.owned)
+    // A Set drops duplicate ids, so a tampered save cannot count the same research twice.
     ? [...new Set(obj.owned.filter((id): id is ResearchId => typeof id === "string" && VALID_RESEARCH.has(id)))]
     : [];
   return { points, owned };

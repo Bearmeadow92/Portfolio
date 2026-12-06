@@ -110,6 +110,11 @@ export interface Stats {
 
 export type Targeting = { kind: "tower"; tower: TowerKind } | { kind: "quarantine" } | null;
 
+/**
+ * The entire game state. It is a plain mutable object, owned by the component through
+ * a ref. Every function in this file takes it as the first argument and edits it in
+ * place, which keeps the 60 fps loop free of allocations and React re-renders.
+ */
 export interface World {
   graph: Graph;
   mods: Modifiers;
@@ -195,6 +200,9 @@ function teach(w: World, kind: Kind) {
 }
 
 /** Spawns one enemy at a node (a gate, or mid-network for boss minions and split bots). */
+// Enemies do not store a full path. They only know the link they are on (from -> to)
+// and how far along it they are (t). When they reach `to`, nextHop picks the next
+// link from the precomputed distance field.
 function spawn(w: World, kind: Kind, at: number, offset = 0) {
   const stats = KINDS[kind];
   const to = nextHop(w.graph, at);
@@ -229,6 +237,8 @@ function spawnFromGate(w: World, kind: Kind) {
   const gate = w.graph.gates[Math.floor(Math.random() * w.graph.gates.length)]!;
   if (kind === "ddos") {
     // A swarm: several bots staggered along the same first link.
+    // A negative offset means "not on the link yet": each bot starts 9 px further back,
+    // so the swarm streams in as a line instead of a single stacked dot.
     for (let i = 0; i < DDOS_SWARM; i++) spawn(w, "ddos", gate, -i * 9);
   } else {
     spawn(w, kind, gate);
@@ -261,6 +271,7 @@ export function buildableNodeAt(w: World, x: number, y: number, radius = 24): nu
   for (const node of w.graph.nodes) {
     if (node.kind !== "node") continue;
     const d = (node.x - x) ** 2 + (node.y - y) ** 2;
+    // Squared distances again: comparing d < r^2 avoids a square root per node.
     if (d < bestD && !w.towers.some((t) => t.node === node.id)) {
       bestD = d;
       best = node.id;
@@ -318,6 +329,8 @@ export function fireAbility(w: World, kind: AbilityKind, p: Palette) {
   if (kind === "emp") {
     w.rings.push({ x: CX, y: CY, r: CORE_R, speed: 1100, life: 1, color: "defense" });
     w.shake = 10;
+    // Iterate backward: kill() swap-removes, which moves the last enemy into slot i. Going
+    // backward means that moved enemy was already handled, so nobody is skipped.
     for (let i = w.enemies.length - 1; i >= 0; i--) {
       const e = w.enemies[i]!;
       if (!KINDS[e.kind].hostile) continue;
@@ -359,6 +372,8 @@ export function clickAt(w: World, x: number, y: number, p: Palette) {
     const d = (e.x - x) ** 2 + (e.y - y) ** 2;
     if (d > reach * reach || !visible(w, e)) continue;
     // Prefer hostile targets, so a threat overlapping legit traffic is never shielded by it.
+    // Rank by distance, minus a huge bonus for real threats. A hostile under the cursor
+    // always beats a legit packet, and among equals the nearest wins.
     const rank = d - (KINDS[e.kind].hostile && !(e.kind === "trojan" && !e.revealed) ? 1e6 : 0);
     if (rank < bestRank) {
       bestRank = rank;
@@ -409,9 +424,11 @@ function damage(w: World, i: number, amount: number, p: Palette, byPlayer: boole
     sfx.click();
     return;
   }
+  // Threats a Scanner has marked take 50% more damage from everything.
   const dealt = amount * (e.marked > 0 ? MARK_MULTIPLIER : 1);
   e.hp -= dealt;
   e.hitFlash = 0.12;
+  // A small epsilon, so floating point leftovers like 1e-16 hp still count as dead.
   if (e.hp <= 0.001) kill(w, i, p, byPlayer);
   else {
     w.particles.burst(e.x, e.y, p.bad, 5, 90);
@@ -492,6 +509,8 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
 
   // Slow motion after a boss kill. Timers below use the scaled time.
   w.slowmo = Math.max(0, w.slowmo - realDt);
+  // Two clocks: `realDt` drives screen effects that should not slow down (shake,
+  // flashes, toasts), while `dt` drives the game itself and drops to 30% for slow motion.
   const dt = realDt * (w.slowmo > 0 ? 0.3 : 1);
   w.time += dt;
   w.shake = Math.max(0, w.shake - realDt * 24);
@@ -514,6 +533,8 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
   }
 
   // Scanners: profile and mark everything in range.
+  // Gather the working towers of each type once per frame, so the per-enemy loops below
+  // only look at the towers that matter. Towers locked by ransomware do nothing.
   const scanners = w.towers.filter((t) => t.kind === "scanner" && t.locked <= 0);
   const sandboxes = w.towers.filter((t) => t.kind === "sandbox" && t.locked <= 0);
   for (const e of w.enemies) {
@@ -543,6 +564,8 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
     }
 
     // Honeypots lure ordinary threats in range (bosses are too smart for that).
+    // Drop a lure that is full or was sold. includes() compares object references, which
+    // is why Enemy.lure stores the tower itself rather than its index.
     if (e.lure && (e.lure.capacity <= 0 || !w.towers.includes(e.lure))) e.lure = null;
     if (!e.lure && stats.hostile && !stats.boss) {
       for (const t of w.towers) {
@@ -569,6 +592,9 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
       e.x += (dx / d) * speed * dt;
       e.y += (dy / d) * speed * dt;
     } else {
+      // Normal movement: advance along the current link. If that overshoots the end, carry
+      // the leftover distance onto the next link (the while loop handles very short links
+      // or big time steps), until the core (node 0) is the destination.
       e.t += speed * dt;
       while (e.t >= e.len) {
         e.t -= e.len;
@@ -579,6 +605,8 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
       }
       const a = w.graph.nodes[e.from]!;
       const b = w.graph.nodes[e.to]!;
+      // Linear interpolation ("lerp") between the two nodes: f is 0 at `from` and 1 at
+      // `to`. Negative t (a swarm member still queued) is held at the start node.
       const f = e.len > 0 ? Math.min(1, Math.max(0, e.t) / e.len) : 1;
       e.x = a.x + (b.x - a.x) * f;
       e.y = a.y + (b.y - a.y) * f;
@@ -592,6 +620,8 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
     if (e.kind === "worm") {
       const last = e.trail;
       if (last.length < 2 || (last[0]! - e.x) ** 2 + (last[1]! - e.y) ** 2 > 36) {
+        // The trail is a flat [x, y, x, y, ...] list, newest first, with a new point only
+        // after the head moves 6 px. Capped at 8 points, so the worm body has fixed length.
         last.unshift(e.x, e.y);
         if (last.length > 16) last.length = 16;
       }
@@ -647,6 +677,8 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
       const e = w.enemies[i]!;
       if (!KINDS[e.kind].hostile || (e.kind === "trojan" && !e.revealed) || !visible(w, e)) continue;
       if ((e.x - t.x) ** 2 + (e.y - t.y) ** 2 > t.range * t.range) continue;
+      // Urgency = remaining path distance to the core: what is left of the current link
+      // plus the precomputed distance from its end node. Smallest means most dangerous.
       const u = w.graph.dist[e.to]! + (e.len - e.t);
       if (u < urgency) {
         urgency = u;
@@ -687,6 +719,8 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
     w.over = true;
     result.gameOver = true;
     sfx.lose();
+  // A wave is cleared once everything has spawned and no hostile is left. Legit traffic
+  // still in transit does not hold the wave open.
   } else if (w.stage === "wave" && w.toSpawn === 0 && !w.enemies.some((e) => KINDS[e.kind].hostile)) {
     const bonus = waveBonus(w.wave);
     w.credits += bonus;
