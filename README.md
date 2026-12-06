@@ -8,7 +8,7 @@ I designed and directed this project, and the code was written with [Claude Code
 
 My part was the product side and the review side. I chose what to build (the four backdrop scenes, the tools, the games), the look and voice, and every change along the way. I tested each change on the live deploy previews and sent back what was not right, for example the washer on the bolt sitting on the wrong side of the nut, a sprocket that snapped back at the end of its turn, and attack lines that escaped the firewall. Every change went through a pull request with automated tests and a production build before it was merged.
 
-Because the code was AI written, it is commented heavily on purpose. Every file opens with a header explaining its job, and the tricky parts (the shaders, the game simulations, the math) explain how and why they work, so anyone reviewing the repo, me included, can follow it.
+Because the code was AI written, it is commented heavily on purpose. Every file opens with a header explaining its job, and the tricky parts (the shaders, the game simulations, the math) explain how and why they work, so anyone reviewing the repo, me included, can follow it. Most functions also carry a short "Pseudocode:" block that walks through the logic step by step in plain language before the real code starts.
 
 The page itself is almost empty: large type, hairlines, and space. All of the color and movement comes from a generative backdrop written in GLSL that reacts to your cursor. On top of it sit four working tools, three playable games, and a real terminal.
 
@@ -95,6 +95,7 @@ Other scripts:
 | `npm run preview` | Serve the production build locally |
 | `npm test` | Run the unit tests once |
 | `npm run typecheck` | Run the TypeScript compiler |
+| `npm run test:watch` | Rerun the tests every time a file is saved |
 
 ## Deploying to Netlify
 
@@ -133,3 +134,4 @@ src/
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is organized, the state management approach, and a Big O cheat sheet for every hot path.
 - Every source file starts with a `@file` header explaining its job, and exported functions carry JSDoc comments with complexity notes where it matters.
+- Functions with real logic include a `Pseudocode:` block, and every test file opens with a note on what it covers and why. A good way to learn the codebase is to read those blocks first, then the code under them.

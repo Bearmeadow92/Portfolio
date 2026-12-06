@@ -54,13 +54,16 @@ out vec4 outColor;
 const float PI = 3.14159265;
 
 // Cheap hash: maps a 2D point to a pseudo random number in [0, 1).
+// The same input always gives the same output, which is how the scenes stay stateless:
+// "random" choices are hashes of a cell id or an incident number, not stored values.
+// Pseudocode: scramble x and y with large multipliers, mix them together, keep the fraction.
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
 }
 
-// 2D rotation matrix.
+// 2D rotation matrix. rot(a) * v turns the vector v by a radians.
 mat2 rot(float a) {
   float c = cos(a);
   float s = sin(a);
@@ -68,6 +71,8 @@ mat2 rot(float a) {
 }
 
 // Distance from p to the line segment ab.
+// Pseudocode: project p onto the line through a and b, clamp the result to the segment
+// (0 = at a, 1 = at b), and measure from p to that closest point.
 float sdSegment(vec2 p, vec2 a, vec2 b) {
   vec2 pa = p - a;
   vec2 ba = b - a;
@@ -75,6 +80,8 @@ float sdSegment(vec2 p, vec2 a, vec2 b) {
 }
 
 // Smooth minimum: blends two distance fields so shapes melt into each other.
+// A plain min() makes a sharp crease where shapes meet. Within k of the crease this
+// blends the two values and pulls the result in a little, which rounds the join.
 float smin(float a, float b, float k) {
   float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
   return mix(b, a, h) - k * h * (1.0 - h);
@@ -83,6 +90,11 @@ float smin(float a, float b, float k) {
 // How present the art should be at this pixel. Starts from u_dim (scroll based), then,
 // while u_clear is up, fades the left side where the hero copy sits. On portrait screens
 // the copy spans the full width, so the whole canvas steps back evenly instead.
+// Pseudocode:
+//   x    = this pixel's position across the screen (0 left, 1 right)
+//   side = landscape: weak on the left, full strength from about 80% across
+//          portrait: a flat 0.32 everywhere
+//   return u_dim, blended toward that side mask by how much the hero is in view
 float presence() {
   float x = gl_FragCoord.x / u_res.x;
   float portrait = step(u_res.x, u_res.y);
@@ -91,6 +103,8 @@ float presence() {
 }
 
 // Pixel coordinates to aspect-correct coordinates centered on the screen (height = 1).
+// The center is (0, 0), the top edge is y = 0.5, and x runs wider on wide screens, so a
+// circle drawn in these units stays round at any window shape.
 vec2 toUv(vec2 frag) {
   return (frag - 0.5 * u_res) / u_res.y;
 }
@@ -102,6 +116,8 @@ vec2 focus() {
 }
 
 // One-pixel anti-aliased line from a distance value.
+// Fully on within half a pixel of the shape, fading to off by one and a half pixels.
+// That soft edge is what keeps thin lines smooth instead of jagged.
 float stroke(float d, float px) {
   return 1.0 - smoothstep(px * 0.5, px * 1.5, abs(d));
 }
@@ -140,6 +156,8 @@ vec3 camF;
 vec3 camR;
 vec3 camU;
 
+// Where the node in a grid cell sits: jittered inside the cell by a hash, so the
+// network looks organic but never needs to be stored anywhere.
 vec2 nodePos(vec2 cell) {
   return (cell + 0.2 + 0.6 * vec2(hash(cell), hash(cell + 17.3))) * SP;
 }
@@ -160,10 +178,26 @@ void setCamera(float yaw) {
   camU = cross(camF, camR);
 }
 
+// The direction of the camera ray through screen point uv.
 vec3 rayDir(vec2 uv) {
   return normalize(camF * FOCAL + camR * uv.x + camU * uv.y);
 }
 
+// Pseudocode for one pixel of the Breach scene:
+//   incident = which nine second incident we are in; phase = 0 to 1 through it
+//   pick the target node: a hashed spot on screen beside the copy, traced to the floor
+//   cast this pixel's ray and hit the floor plane, scrolled by time (network space)
+//   timeline values from phase: hit, alive, spread radius, wall height, flash, impact
+//   network: for the 3x3 nearby cells
+//     node dot (red if infected), up to three links to neighbors, a packet on each link
+//     "infected" = inside the spread radius AND inside the firewall
+//   floor effects: lock-on ring, flash and shockwave, firewall base, cursor reticle,
+//     click probe ring
+//   firewall curtain: intersect the ray with a cylinder around the target, draw ribs,
+//     scan lines and a bright top edge
+//   attack arc: a 3D curve from the sky to the target, projected to the screen
+//   compose: start from the background, then mix in each layer with its strength,
+//     faded by fog (distance) and lod (tiny cells), and finish with a red edge on impact
 void main() {
   float pres = presence();
   float hot = max(pres, 0.45 * u_clear); // Incidents stay vivid in the hero, calmer behind text.
@@ -398,10 +432,20 @@ mat3 tumble() {
   return rz * rx;
 }
 
+// Distance to a donut lying flat: ring radius 1.0, tube radius 0.48.
 float sdTorus(vec3 p) {
   return length(vec2(length(p.xy) - 1.0, p.z)) - 0.48;
 }
 
+// Pseudocode for one pixel of the Glyph scene:
+//   split the screen into character cells; find this pixel's cell and its spot inside it
+//   raymarch the tumbling torus once from the cell's center (all its pixels agree)
+//     step forward by the distance to the surface until we touch it or give up
+//   hit? light it: diffuse from a key light, a specular glint, darker further away
+//   a click adds a ring of random brightness that spreads outward
+//   brightness picks one of 13 glyphs, dark to bright
+//   look up whether this pixel of that glyph's 5x7 bitmap is lit
+//   lit pixels get the ink color (accent on glints and the click wave)
 void main() {
   float pres = presence();
   float cellH = max(11.0, floor(u_res.y / 58.0));
@@ -502,6 +546,19 @@ float lobe(float ph, float open, float close) {
   return sin(clamp((ph - open) / (close - open), 0.0, 1.0) * PI) * 0.016;
 }
 
+// Pseudocode for one pixel of the Drivetrain scene:
+//   scale and offset the screen so the engine sits right of the copy
+//   draw the blueprint grid
+//   crank: circles, counterweight and pin, rotated by u_crank
+//   for each of the two cylinders (30 degrees either side of vertical):
+//     slider crank math: where the piston sits for this crank angle
+//     phase in the four-stroke cycle -> how far each valve is open
+//     barrel, fins, head, rocker cover, spark plug
+//     piston, rings, connecting rod, valves and springs
+//     combustion near top dead center: spark, flame front, glow; exhaust puff later
+//   crankcase silhouette, pushrod tubes and intake, then covers, exhaust and chain
+//   compose back to front: each nearer layer hides (occludes) the lines behind it,
+//   and the hot parts (flame, spark, rods) use the accent color
 void main() {
   float pres = presence();
   float px = 1.0 / u_res.y;
@@ -888,11 +945,20 @@ float chamferedHex(vec3 p, float inradius, float halfHeight) {
   return max(sdHex(p, vec2(inradius, halfHeight)), length(p) - inradius * 1.2);
 }
 
-// Nut position along the bolt and its matching rotation.
+// Nut position along the bolt, from the cursor's horizontal position. The matching
+// rotation is worked out in scene(): one full turn for every PITCH of travel.
 float nutY() {
   return mix(-0.55, 0.3, clamp(toUv(u_mouse).x * 0.7 + 0.5, 0.0, 1.0));
 }
 
+// The whole assembly as one distance field: how far point p is from the nearest metal.
+// Pseudocode:
+//   turn the world so the bolt is shown at a slowly turning three quarter angle
+//   head    = chamfered hex + round bearing face
+//   shaft   = cylinder whose radius dips in a V pattern that winds around (the thread)
+//   nut     = chamfered hex minus a bore, turned to match its height on the thread
+//   washer  = a thin rounded ring just above the nut
+//   return the nearest of them (min)
 float scene(vec3 p) {
   // Present the assembly at a three quarter angle with a slow turn.
   p.xz = rot(0.5 + u_time * 0.12) * p.xz;
@@ -930,6 +996,8 @@ float scene(vec3 p) {
   return min(min(bolt, nut), washer);
 }
 
+// Surface direction at p, from how the distance changes in four nearby sample points
+// (the tetrahedron trick: four samples instead of six).
 vec3 normalAt(vec3 p, float t) {
   // The sample offset grows with distance so the normal is averaged over about a pixel.
   // Too small an offset picks up the thread's tiny kinks and sparkles at the edges.
@@ -974,6 +1042,17 @@ vec3 environment(vec3 d) {
   return color;
 }
 
+// Pseudocode for one pixel of the Chrome scene:
+//   cast a ray from the camera through this pixel
+//   raymarch: step by 0.75 x the distance to the metal, up to 160 steps
+//     remember how close the ray came, for soft anti-aliased edges on a miss
+//   coverage = 1 on a hit, fading to 0 for rays that missed by about a pixel
+//   on the metal:
+//     normal, fresnel (edges reflect more), reflection direction
+//     look up the studio in that direction (nudged by position so faces get gradients)
+//     add the color cycling rim light on grazing edges, and a flash on clicks
+//     darken creases with ambient occlusion
+//   blend with the background by coverage, then by presence()
 void main() {
   float pres = presence();
   vec2 uv = toUv(gl_FragCoord.xy) - focus();
