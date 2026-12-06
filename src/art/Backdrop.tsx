@@ -43,7 +43,7 @@ const IDLE_AFTER = 3;
 
 interface Program {
   program: WebGLProgram;
-  uniforms: Record<"u_res" | "u_time" | "u_mouse" | "u_dim" | "u_pulse" | "u_clear" | "u_crank" | "u_rpm" | "u_bg" | "u_ink" | "u_accent", WebGLUniformLocation | null>;
+  uniforms: Record<"u_res" | "u_time" | "u_mouse" | "u_cursor" | "u_dim" | "u_pulse" | "u_clear" | "u_crank" | "u_rpm" | "u_bg" | "u_ink" | "u_accent", WebGLUniformLocation | null>;
 }
 
 /** Strength of the next pulse. UI code bumps this, and the render loop decays it. */
@@ -88,7 +88,7 @@ function buildProgram(gl: WebGL2RenderingContext, vertex: WebGLShader, scene: Sc
   return {
     program,
     uniforms: {
-      u_res: loc("u_res"), u_time: loc("u_time"), u_mouse: loc("u_mouse"), u_dim: loc("u_dim"),
+      u_res: loc("u_res"), u_time: loc("u_time"), u_mouse: loc("u_mouse"), u_cursor: loc("u_cursor"), u_dim: loc("u_dim"),
       u_pulse: loc("u_pulse"), u_clear: loc("u_clear"), u_crank: loc("u_crank"), u_rpm: loc("u_rpm"), u_bg: loc("u_bg"), u_ink: loc("u_ink"), u_accent: loc("u_accent"),
     },
   };
@@ -167,6 +167,10 @@ export function Backdrop() {
     let idle = IDLE_AFTER;
     let paused = false;
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
+    /** Whether a real mouse (not touch, not the idle drift) is driving the focal point. */
+    let mouseActive = false;
+    /** Cursor visibility, 0 to 1. Eases in while the mouse moves and out once it goes idle. */
+    let cursor = 0;
 
     const resize = () => {
       const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO) * QUALITY_STEPS[quality]!;
@@ -231,6 +235,9 @@ export function Backdrop() {
         mouse.tx = width * (0.5 + 0.3 * Math.cos(time * 0.21));
         mouse.ty = height * (0.5 + 0.28 * Math.sin(time * 0.33));
       }
+      // The cursor reticle shows only for a real, recently moved mouse, so it never wanders.
+      const cursorTarget = mouseActive && idle < IDLE_AFTER ? 1 : 0;
+      cursor += (cursorTarget - cursor) * Math.min(1, dt * (cursorTarget ? 8 : 2.5));
       mouse.x += (mouse.tx - mouse.x) * Math.min(1, dt * 4);
       mouse.y += (mouse.ty - mouse.y) * Math.min(1, dt * 4);
 
@@ -239,6 +246,7 @@ export function Backdrop() {
       gl.uniform2f(u.u_res, width, height);
       gl.uniform1f(u.u_time, time);
       gl.uniform2f(u.u_mouse, mouse.x, mouse.y);
+      gl.uniform1f(u.u_cursor, cursor);
       gl.uniform1f(u.u_dim, dim * fade);
       gl.uniform1f(u.u_pulse, pulseLevel);
       gl.uniform1f(u.u_clear, clear);
@@ -317,6 +325,7 @@ export function Backdrop() {
       mouse.tx = e.clientX * ratio;
       mouse.ty = (window.innerHeight - e.clientY) * ratio; // WebGL's origin is the bottom left.
       idle = 0;
+      mouseActive = e.pointerType === "mouse";
       // Pointer speed for the engine model, from the distance moved since the last event.
       const now = performance.now();
       const elapsed = Math.max(now - lastPointer.t, 8) / 1000;

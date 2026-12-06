@@ -15,6 +15,7 @@
  *   u_res     Drawing buffer size in pixels.
  *   u_time    Seconds since start.
  *   u_mouse   Smoothed pointer position in pixels, origin at the bottom left.
+ *   u_cursor  1 while a real mouse is moving, easing to 0 when idle or on touch screens.
  *   u_dim     Art intensity: 1 in the hero, lower behind text so content stays readable.
  *   u_pulse   A short kick (1 fading to 0) fired by UI events like clicks.
  *   u_clear   How strongly the art steps back behind the hero's text column (0 to 1).
@@ -39,6 +40,7 @@ precision highp int;
 uniform vec2 u_res;
 uniform float u_time;
 uniform vec2 u_mouse;
+uniform float u_cursor;
 uniform float u_dim;
 uniform float u_pulse;
 uniform float u_clear;
@@ -215,18 +217,24 @@ void main() {
   /* ------------------------------- The network ----------------------------- */
   float links = 0.0, packets = 0.0, nodes = 0.0, redLinks = 0.0, redNodes = 0.0;
 
-  // The cursor's spot on the floor, for the sensor ring.
+  // The cursor's spot on the floor: nearby nodes brighten, and clicks send a probe from it.
   vec3 mrd = rayDir(m);
   float mt = ro.y / max(-mrd.y, 0.02);
   vec2 mq = (ro + mrd * mt).xz + vec2(0.0, u_time * SCROLL);
   float near = exp(-dot(q - mq, q - mq) * 3.0);
+
+  // Containment: infection only ever shows inside the firewall's footprint. A link is
+  // flagged by its midpoint, so without this a link that starts inside would paint red
+  // all the way out past the wall. Outside the wall the same link stays white.
+  float dO = length(q - originNet);
+  float contained = 1.0 - smoothstep(FW - px, FW, dO);
 
   vec2 cell = floor(q / SP);
   for (int j = -1; j <= 1; j++) {
     for (int i = -1; i <= 1; i++) {
       vec2 k = cell + vec2(float(i), float(j));
       vec2 a = nodePos(k);
-      float infectedA = step(length(a - originNet), spread) * alive;
+      float infectedA = step(length(a - originNet), spread) * alive * contained;
       float r = max(0.014, px * 1.3);
       float dn = length(q - a);
       float dot_ = 1.0 - smoothstep(r - px, r, dn);
@@ -239,7 +247,7 @@ void main() {
         vec2 id = k * 3.0 + float(e);
         if (hash(id + 3.1) > (e == 2 ? 0.3 : 0.75)) continue;
         vec2 b = nodePos(k + dir);
-        float infected = step(length(mix(a, b, 0.5) - originNet), spread) * alive;
+        float infected = step(length(mix(a, b, 0.5) - originNet), spread) * alive * contained;
         float l = stroke(sdSegment(q, a, b), px);
         links = max(links, l * (1.0 - infected));
         redLinks = max(redLinks, l * infected);
@@ -256,7 +264,6 @@ void main() {
   }
 
   /* ------------------------- Floor effects (network space) ------------------ */
-  float dO = length(q - originNet);
   float angO = atan(q.y - originNet.y, q.x - originNet.x);
   // Lock-on: a dashed ring closing in on the target before the strike.
   float lockR = mix(0.6, 0.07, smoothstep(0.0, 0.14, phase));
@@ -266,9 +273,29 @@ void main() {
   float shock = stroke(dO - (phase - 0.15) / 0.17 * 1.3, px * 2.5) * impact;
   // Firewall base ring.
   float wallBase = stroke(dO - FW, px * 1.5) * wallUp;
-  // Cursor sensor ring and click probe.
-  float dM = length(q - mq);
-  float sensor = stroke(dM - 0.16, px * 1.2) * step(0.35, fract(atan(q.y - mq.y, q.x - mq.x) * 6.0 / PI - u_time * 0.4));
+  // Cursor reticle: a targeting decal laid on the floor, so it sits in perspective.
+  // Corner brackets turn slowly and snap tighter on a click, crosshair ticks and a pip
+  // mark the center, and a dashed outer ring counter-rotates. Over a live breach it
+  // locks on and turns red.
+  vec2 rp = q - mq;
+  float dM = length(rp);
+  float rc = 0.0;
+  if (u_cursor > 0.001 && dM < 0.32) {
+    float ra = u_time * 0.5;
+    vec2 bp = abs(mat2(cos(ra), -sin(ra), sin(ra), cos(ra)) * rp);
+    float R = 0.12 - 0.035 * u_pulse;
+    float L = 0.045;
+    float bracket = min(sdSegment(bp, vec2(R, R - L), vec2(R, R)), sdSegment(bp, vec2(R - L, R), vec2(R, R)));
+    vec2 ap = abs(rp);
+    float ticks = min(sdSegment(ap, vec2(0.04, 0.0), vec2(0.085, 0.0)), sdSegment(ap, vec2(0.0, 0.04), vec2(0.0, 0.085)));
+    float pip = 1.0 - smoothstep(0.009 - px, 0.009, dM);
+    float outer = stroke(dM - 0.22, px * 1.1) * step(0.55, fract(atan(rp.y, rp.x) * 8.0 / PI + u_time * 0.25));
+    rc = max(max(stroke(bracket, px * 1.6), stroke(ticks, px * 1.2) * 0.8), max(pip, outer * 0.5));
+  }
+  float reticle = rc * u_cursor * onFloor;
+  float lockedOn = step(length(mq - originNet), FW) * wallUp;
+
+  // Click probe: a ring that races outward from where you click.
   float probe = u_pulse * stroke(dM - (1.0 - u_pulse) * 2.8, px * 2.5);
 
   /* --------------------------- Firewall curtain (3D) ------------------------ */
@@ -321,8 +348,8 @@ void main() {
   color = mix(color, u_ink, links * 0.17 * fog * lod * pres);
   color = mix(color, u_ink, nodes * (0.5 + 0.5 * near) * fog * lod * pres);
   color = mix(color, u_ink, packets * (0.55 + 0.45 * near) * fog * lod * pres);
-  color = mix(color, u_ink, sensor * 0.55 * fog * pres);
   color = mix(color, u_ink, probe * 0.7 * fog);
+  color = mix(color, mix(u_ink, u_accent, lockedOn), reticle * 0.85 * max(fog, 0.35));
   color = mix(color, u_accent, redLinks * 0.9 * fog * hot);
   color = mix(color, u_accent, redNodes * fog * hot);
   color = mix(color, u_accent, lock * fog * hot);
@@ -434,43 +461,53 @@ void main() {
 /* -------------------------------------------------------------------------- */
 
 /**
- * A 60 degree V-twin in blueprint linework: two cylinders sharing one crank pin, valves
- * driven by a half speed cam, a timing belt, and a flywheel with a starter ring gear
- * meshing an accessory gear.
+ * A 60 degree air-cooled V-twin, drawn as a blueprint with a cutaway.
+ *
+ * Outside, it reads like a real motorcycle engine: tapered finned barrels, finned heads,
+ * rocker covers, a cast crankcase with a gearbox lobe and sump, pushrod tubes meeting at
+ * the cam cover, a round air cleaner, spark plugs, two exhaust headers into a muffler,
+ * and an output sprocket driving a chain. Inside the cutaway, pistons with rings ride on
+ * I-beam rods from one shared crank pin, a counterweighted flywheel spins, and each valve
+ * opens on its own cam window with its spring squeezing and its rocker arm tipping. On
+ * each power stroke the plug sparks, a ragged fireball spreads through the chamber
+ * and cools as it drives the piston down, and a hot puff leaves through the exhaust.
+ *
+ * Parts are drawn in layers, back to front, and nearer solid parts hide the lines behind
+ * them, so covers and pipes read as metal in front of the castings.
  *
  * The crank angle (u_crank) and speed (u_rpm) come from the CPU, which revs the engine
- * with pointer and scroll speed. At high RPM the flywheel spokes motion blur into a disc.
- * Everything is a 2D distance field, so this scene is cheap.
+ * with pointer and scroll speed. Everything is a 2D distance field, so this scene stays cheap.
  */
 const DRIVETRAIN = `
-float boxOutline(vec2 p, vec2 h) {
-  vec2 d = abs(p) - h;
-  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+// Signed distance to a box with rounded corners, centered on the origin.
+float roundBox(vec2 p, vec2 h, float r) {
+  vec2 d = abs(p) - h + r;
+  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
 }
 
-// Flywheel: toothed ring gear, rim, hub, and six spokes that blur with speed.
-void flywheel(vec2 p, float radius, float angle, float px, inout float lines, inout float blur) {
-  float len = length(p);
+// 1 inside a distance field and 0 outside, with a soft edge. Used to hide lines behind
+// solid parts, which is what makes the drawing read as layered metal instead of wire.
+float solid(float d, float px) {
+  return 1.0 - smoothstep(-px, px, d);
+}
+
+// Outline of a toothed sprocket or gear. Teeth flatten out as the engine revs.
+float gear(vec2 p, float r, float teeth, float angle, float depth) {
   float a = atan(p.y, p.x) - angle;
-  float teeth = clamp(cos(a * 36.0) * 2.4, -1.0, 1.0) * 0.011 * (1.0 - u_rpm * 0.85);
-  lines = max(lines, stroke(len - radius - teeth, px));
-  lines = max(lines, stroke(len - radius * 0.84, px));
-  lines = max(lines, stroke(len - radius * 0.22, px));
-  lines = max(lines, stroke(len - radius * 0.08, px));
-  float sector = 2.0 * PI / 6.0;
-  float local = mod(a + sector * 0.5, sector) - sector * 0.5;
-  float inBand = step(radius * 0.22, len) * step(len, radius * 0.84);
-  float spoke = stroke(abs(len * sin(local)) - radius * 0.035, px) * inBand;
-  lines = max(lines, spoke * (1.0 - 0.8 * u_rpm));
-  blur = max(blur, inBand * u_rpm); // The spokes smear into a translucent disc.
+  return length(p) - r - clamp(cos(a * teeth) * 2.4, -1.0, 1.0) * depth * (1.0 - u_rpm * 0.85);
+}
+
+// Valve lift over one window of the four-stroke cycle: a smooth cam lobe.
+float lobe(float ph, float open, float close) {
+  return sin(clamp((ph - open) / (close - open), 0.0, 1.0) * PI) * 0.016;
 }
 
 void main() {
   float pres = presence();
   float px = 1.0 / u_res.y;
   float portrait = step(u_res.x, u_res.y);
-  float scale = mix(0.72, 0.6, portrait);
-  vec2 uv = (toUv(gl_FragCoord.xy) - focus()) / scale;
+  float scale = mix(0.57, 0.36, portrait);
+  vec2 uv = (toUv(gl_FragCoord.xy) - focus()) / scale + vec2(0.24, -0.16);
   px /= scale;
 
   // Blueprint grid: minor and major lines.
@@ -478,105 +515,340 @@ void main() {
   vec2 G = abs(fract(uv / 0.25 + 0.5) - 0.5) * 0.25;
   float grid = max(stroke(min(g.x, g.y), px) * 0.4, stroke(min(G.x, G.y), px) * 0.8);
 
-  float lines = 0.0;
-  float hot = 0.0;   // Accent colored parts: rods, pins, the belt.
+  // Layers, back to front. Each nearer layer hides the lines of the ones behind it.
+  float back = 0.0;    // Cutaway internals: pistons, valves, springs, flywheel.
+  float backHot = 0.0; // Accent internals: rods, pins, the spark.
+  float flame = 0.0;     // Burning gas in the chamber, drawn as a soft orange fill.
+  float flameCore = 0.0; // The white-hot heart of the fireball, early in the burn.
+  float flameEdge = 0.0; // The bright leading edge of the flame front as it spreads.
+  float bloom = 0.0;     // Glow that bleeds out around the head at ignition.
+  float spark = 0.0;
+  float puff[2];         // Hot exhaust leaving each head when its valve opens.
+  float puffTravel[2];
+  float body = 0.0;    // Castings: crankcase, barrels, fins, heads, rocker covers.
+  float mid = 0.0;     // Pushrod tubes and intake manifolds, in front of the castings.
+  float front = 0.0;   // Covers, exhaust, sprocket: nearest the viewer.
+  float frontHot = 0.0;
+  float occMid = 0.0;
+  float occFront = 0.0;
+  float centers = 0.0;
   float blur = 0.0;
 
-  vec2 crankCenter = vec2(0.0, -0.3);
+  const vec2 C = vec2(0.0, -0.3); // Crank center.
+  const float THROW = 0.065;
+  const float ROD = 0.29;
   float angle = u_crank;
-  float throw_ = 0.07;
-  float rodLength = 0.3;
-  vec2 pin = crankCenter + throw_ * vec2(cos(angle), sin(angle));
-  hot = max(hot, stroke(length(uv - pin) - 0.014, px));
+  vec2 pinDir = vec2(cos(angle), sin(angle));
+  vec2 pin = C + THROW * pinDir;
+  vec2 p = uv - C;
 
+  /* ------------------------------ Crank (cutaway) ---------------------------- */
+  back = max(back, stroke(length(p) - 0.175, px));
+  // The counterweight sits opposite the pin and balances the pistons.
+  float cw = max(length(p) - 0.165, dot(p, pinDir) + 0.03);
+  back = max(back, stroke(cw, px) * (1.0 - 0.7 * u_rpm));
+  back = max(back, stroke(length(p) - 0.03, px));
+  back = max(back, stroke(length(p) - 0.012, px));
+  backHot = max(backHot, stroke(length(uv - pin) - 0.014, px));
+  blur = max(blur, solid(length(p) - 0.175, px) * u_rpm);
+
+  float dBase = 1e5;  // Cylinder base bosses, merged into the crankcase below.
+  float dTube = 1e5;  // Pushrod tubes.
+  float dMan = 1e5;   // Intake manifolds.
+  vec2 portEx[2];
+
+  /* -------------------------------- Cylinders -------------------------------- */
   // Two cylinders, 30 degrees either side of vertical, sharing the one crank pin.
   for (int i = 0; i < 2; i++) {
     float side = i == 0 ? -1.0 : 1.0;
     vec2 axis = vec2(sin(side * PI / 6.0), cos(side * PI / 6.0));
     vec2 normal = vec2(axis.y, -axis.x);
-    vec2 rel = pin - crankCenter;
-    float along = dot(rel, axis);
-    float across = dot(rel, normal);
-    float s = along + sqrt(rodLength * rodLength - across * across); // Slider crank.
-    vec2 wrist = crankCenter + axis * s;
+    float inward = -side; // Which way across the bore points into the V.
+    float along = dot(pin - C, axis);
+    float across = dot(pin - C, normal);
+    float s = along + sqrt(ROD * ROD - across * across); // Slider crank: wrist pin height.
+    vec2 wrist = C + axis * s;
+    // The cylinder's own frame: x across the bore, y out along the axis from the crank.
+    vec2 c = vec2(dot(p, normal), dot(p, axis));
+    portEx[i] = C + axis * 0.44 - normal * inward * 0.1;
 
-    // Work in the cylinder's own frame: x across the bore, y along the axis.
-    vec2 c = vec2(dot(uv - crankCenter, normal), dot(uv - crankCenter, axis));
-    float boreTop = rodLength + throw_ + 0.12;
-    float boreBottom = rodLength - throw_ - 0.02;
-    float walls = min(abs(abs(c.x) - 0.07), 1.0) + max(max(boreBottom - c.y, c.y - boreTop), 0.0);
-    lines = max(lines, stroke(walls, px));
-    // Cooling fins on the outside of the barrel.
-    float fins = stroke(fract((c.y - boreBottom) / 0.04) * 0.04 - 0.02, px) * step(boreBottom, c.y) * step(c.y, boreTop - 0.02) * step(0.07, abs(c.x)) * step(abs(c.x), 0.1);
-    lines = max(lines, fins * 0.6);
-    // Piston, wrist pin, and connecting rod.
-    float pistonY = s + 0.03;
-    lines = max(lines, stroke(boxOutline(c - vec2(0.0, pistonY), vec2(0.062, 0.045)), px));
-    lines = max(lines, stroke(abs(c.y - pistonY - 0.025) - 0.0, px) * step(abs(c.x), 0.062) * 0.6);
-    hot = max(hot, stroke(sdSegment(uv, pin, wrist), px * 1.6));
-    hot = max(hot, stroke(length(uv - wrist) - 0.01, px));
+    // Where this cylinder is in its four-stroke cycle (0 to 4 pi, firing at 0).
+    float ph = mod(angle - atan(axis.y, axis.x) + float(i) * 2.0 * PI, 4.0 * PI);
+    float exLift = lobe(ph, 0.8 * PI, 2.1 * PI);
+    float inLift = lobe(ph, 1.9 * PI, 3.2 * PI);
 
-    // Cylinder head with four head bolts, and a spark plug on top.
-    lines = max(lines, stroke(boxOutline(c - vec2(0.0, boreTop + 0.04), vec2(0.11, 0.04)), px));
-    for (int hb = 0; hb < 2; hb++) {
-      float hx = hb == 0 ? -0.088 : 0.088;
-      lines = max(lines, stroke(length(c - vec2(hx, boreTop + 0.04)) - 0.008, px));
+    // Barrel: the bore liner (cut away), the jacket, and tapered cooling fins that grow
+    // longer toward the hot end, like a real air-cooled barrel.
+    float inBarrel = step(0.215, c.y) * step(c.y, 0.405);
+    body = max(body, stroke(abs(c.x) - 0.062, px) * inBarrel * 0.6);
+    body = max(body, stroke(abs(c.x) - 0.074, px) * inBarrel);
+    float k = clamp(floor((c.y - 0.236) / 0.021 + 0.5), 0.0, 7.0);
+    float finEnd = 0.074 + mix(0.032, 0.054, k / 7.0);
+    float fin = sdSegment(vec2(abs(c.x), c.y - 0.236 - k * 0.021), vec2(0.074, 0.0), vec2(finEnd, 0.0)) - 0.0035;
+    float fins = stroke(fin, px);
+    body = max(body, stroke(roundBox(c - vec2(0.0, 0.222), vec2(0.1, 0.009), 0.004), px));
+    dBase = min(dBase, roundBox(c - vec2(0.0, 0.17), vec2(0.098, 0.05), 0.01));
+
+    // Head: a finned casting with the combustion chamber, then the rocker cover on top.
+    body = max(body, stroke(roundBox(c - vec2(0.0, 0.4525), vec2(0.095, 0.0475), 0.012), px));
+    float k2 = clamp(floor((c.y - 0.417) / 0.021 + 0.5), 0.0, 3.0);
+    float headFin = sdSegment(vec2(abs(c.x), c.y - 0.417 - k2 * 0.021), vec2(0.095, 0.0), vec2(0.142, 0.0)) - 0.0035;
+    fins = max(fins, stroke(headFin, px));
+    body = max(body, stroke(roundBox(c - vec2(0.0, 0.535), vec2(0.1, 0.03), 0.026), px));
+    body = max(body, stroke(length(vec2(abs(c.x) - 0.078, c.y - 0.548)) - 0.006, px));
+    // Spark plug at the outer corner of the head, angled out.
+    vec2 plugBase = vec2(-inward * 0.1, 0.49);
+    vec2 plugDir = normalize(vec2(-inward * 0.6, 0.8));
+    float plug = sdSegment(c, plugBase, plugBase + plugDir * 0.02) - 0.011;
+    plug = min(plug, sdSegment(c, plugBase + plugDir * 0.025, plugBase + plugDir * 0.062) - 0.0065);
+    body = max(body, stroke(plug, px));
+    fins *= 1.0 - solid(plug, px);
+    body = max(body, fins);
+
+    // Piston with three ring grooves, and its wrist pin.
+    float crown = s + 0.046;
+    back = max(back, stroke(roundBox(c - vec2(0.0, s + 0.008), vec2(0.06, 0.038), 0.004), px));
+    for (int r = 1; r <= 3; r++) {
+      back = max(back, stroke(c.y - crown + float(r) * 0.007, px) * step(abs(c.x), 0.06) * 0.7);
     }
-    lines = max(lines, stroke(boxOutline(c - vec2(0.0, boreTop + 0.1), vec2(0.012, 0.02)), px));
-    lines = max(lines, stroke(sdSegment(c, vec2(0.0, boreTop + 0.12), vec2(0.0, boreTop + 0.145)), px));
-    // Valves opened by a half speed cam (one cycle per two crank turns).
+    backHot = max(backHot, stroke(length(c - vec2(0.0, s)) - 0.011, px));
+
+    // Connecting rod: an I-beam that tapers from the big end to the small end.
+    vec2 rd = wrist - pin;
+    float rl = length(rd);
+    rd /= rl;
+    vec2 rq = uv - pin;
+    float t = dot(rq, rd);
+    float w = mix(0.017, 0.009, clamp(t / rl, 0.0, 1.0));
+    float beam = stroke(abs(dot(rq, vec2(-rd.y, rd.x))) - w, px) * step(0.03, t) * step(t, rl - 0.017);
+    backHot = max(backHot, beam);
+    backHot = max(backHot, stroke(length(rq) - 0.03, px));
+    backHot = max(backHot, stroke(length(uv - wrist) - 0.017, px));
+
+    // Combustion, in three beats:
+    //  1. Spark: the plug tip crackles with jittering arcs just before top dead center.
+    //  2. Flame front: a ragged fireball grows out from the plug and fills the chamber,
+    //     white hot at the core with a bright orange leading edge.
+    //  3. Power: the gas cools and dims as it expands and drives the piston down.
+    vec2 sp = vec2(-inward * 0.026, 0.43);
+    vec2 sq = c - sp;
+    float sd = length(sq);
+    float sparkOn = step(mod(ph + 0.2, 4.0 * PI), 0.3);
+    if (sparkOn > 0.0 && sd < 0.03) {
+      float flick = floor(u_time * 30.0);
+      for (int a = 0; a < 3; a++) {
+        float ra = hash(vec2(flick, float(a + i * 3))) * 2.0 * PI;
+        float rl = 0.012 + 0.012 * hash(vec2(float(a), flick));
+        vec2 mid = sp + vec2(cos(ra + 0.5), sin(ra + 0.5)) * rl * 0.5;
+        float arc = min(sdSegment(c, sp, mid), sdSegment(c, mid, sp + vec2(cos(ra), sin(ra)) * rl));
+        spark = max(spark, stroke(arc, px));
+      }
+      spark = max(spark, 1.0 - smoothstep(0.003, 0.007, sd));
+    }
+    bloom = max(bloom, exp(-sd / 0.012) * sparkOn * 0.6);
+
+    // The chamber: the domed pocket cast into the head (a hemi head), plus whatever
+    // space the piston has opened up in the bore below it.
+    vec2 dq = (c - vec2(0.0, 0.405)) / vec2(0.06, 0.034);
+    float dome = max((length(dq) - 1.0) * 0.034, 0.405 - c.y);
+    back = max(back, stroke(dome, px) * step(0.405, c.y));
+    float chamber = min(dome, roundBox(c - vec2(0.0, 0.5 * (crown + 0.408)), vec2(0.06, max(0.5 * (0.408 - crown), 0.001)), 0.003));
+    float chamberIn = solid(chamber, px);
+    float burning = step(ph, 1.8);
+    float sa = atan(sq.y, sq.x);
+    float wobble = 1.0 + 0.16 * sin(sa * 7.0 + ph * 9.0 + float(i)) + 0.09 * sin(sa * 13.0 - ph * 17.0);
+    float R = smoothstep(0.0, 0.45, ph) * 0.15 * wobble * burning;
+    float ball = solid(sd - R, px) * chamberIn;
+    float burn = exp(-ph * 1.0);
+    // Flicker: turbulent bands drifting through the burning gas.
+    float turb = 0.82 + 0.18 * sin(c.x * 140.0 + c.y * 90.0 - ph * 30.0) * sin(c.y * 120.0 + ph * 22.0);
+    flame = max(flame, ball * burn * turb);
+    flameCore = max(flameCore, ball * exp(-sd / max(R * 0.6, 0.004)) * exp(-ph * 2.4));
+    flameEdge = max(flameEdge, stroke(sd - R, px * 2.4) * chamberIn * (1.0 - smoothstep(0.3, 0.55, ph)) * burning);
+    bloom = max(bloom, exp(-sd / 0.08) * exp(-ph * 3.0) * burning);
+
+    // Exhaust: when the exhaust valve opens, a hot puff leaves through the header.
+    puff[i] = smoothstep(0.8 * PI, 0.88 * PI, ph) * (1.0 - smoothstep(0.9 * PI, 1.55 * PI, ph));
+    puffTravel[i] = clamp((ph - 0.8 * PI) / (0.75 * PI), 0.0, 1.0);
+
+    // Valves: intake on the inboard side, exhaust outboard. Each has a mushroom head,
+    // a stem, a coil spring that squeezes as it opens, and a rocker arm on a pivot.
     for (int v = 0; v < 2; v++) {
-      float vs = v == 0 ? -1.0 : 1.0;
-      float cam = angle * 0.5 + side * 0.9 + vs * 1.9;
-      float lift = max(sin(cam), 0.0) * 0.018;
-      vec2 stemTop = vec2(vs * 0.035, boreTop + 0.07);
-      vec2 stemBottom = vec2(vs * 0.035, boreTop + 0.005 - lift);
-      float valve = sdSegment(c, stemTop, stemBottom);
-      valve = min(valve, sdSegment(c, stemBottom - vec2(0.018, 0.0), stemBottom + vec2(0.018, 0.0)));
-      lines = max(lines, stroke(valve, px));
+      float vs = v == 0 ? inward : -inward;
+      float lift = v == 0 ? inLift : exLift;
+      float vx = vs * 0.032;
+      float seat = 0.41 - lift;
+      float vd = sdSegment(c, vec2(vx - 0.02, seat), vec2(vx + 0.02, seat));
+      vd = min(vd, sdSegment(c, vec2(vx - 0.02, seat), vec2(vx - 0.004, seat + 0.009)));
+      vd = min(vd, sdSegment(c, vec2(vx + 0.02, seat), vec2(vx + 0.004, seat + 0.009)));
+      vd = min(vd, sdSegment(c, vec2(vx, seat + 0.009), vec2(vx, 0.516 - lift)));
+      float top = 0.502 - lift;
+      for (int n = 0; n < 4; n++) {
+        float y0 = mix(0.462, top, float(n) / 4.0);
+        float y1 = mix(0.462, top, float(n + 1) / 4.0);
+        float ym = 0.5 * (y0 + y1);
+        vd = min(vd, sdSegment(c, vec2(vx - 0.013, y0), vec2(vx + 0.013, ym)));
+        vd = min(vd, sdSegment(c, vec2(vx + 0.013, ym), vec2(vx - 0.013, y1)));
+      }
+      vd = min(vd, sdSegment(c, vec2(vx - 0.016, top), vec2(vx + 0.016, top)));
+      vec2 pivot = vec2(vx + inward * 0.03, 0.53);
+      vd = min(vd, sdSegment(c, vec2(vx, 0.518 - lift), pivot));
+      vd = min(vd, sdSegment(c, pivot, pivot + vec2(inward * 0.028, 0.004 + lift * 0.9)));
+      back = max(back, stroke(vd, px));
+      back = max(back, stroke(length(c - pivot) - 0.005, px));
     }
+
+    // Pushrod tube up the inboard side, and the intake manifold into the V.
+    dTube = min(dTube, sdSegment(c, vec2(inward * 0.15, 0.265), vec2(inward * 0.09, 0.505)) - 0.011);
+    dMan = min(dMan, sdSegment(uv, C + axis * 0.44 + normal * inward * 0.095, vec2(0.0, 0.16)) - 0.014);
+
+    // Dashed center line along the cylinder axis, like a technical drawing.
+    centers = max(centers, stroke(c.x, px) * step(0.0, c.y) * step(c.y, 0.6));
   }
 
-  // Timing belt from the crank pulley up to the cam pulley in the V.
-  vec2 camCenter = crankCenter + vec2(0.0, 0.5);
-  float r1 = 0.045;
-  float r2 = 0.075;
-  lines = max(lines, stroke(length(uv - crankCenter) - r1, px));
-  lines = max(lines, stroke(length(uv - camCenter) - r2, px));
-  vec2 dir = normalize(camCenter - crankCenter);
-  float sinT = (r2 - r1) / length(camCenter - crankCenter);
-  float cosT = sqrt(1.0 - sinT * sinT);
-  vec2 perp = vec2(-dir.y, dir.x);
-  vec2 n1 = perp * cosT - dir * sinT;
-  vec2 n2 = -perp * cosT - dir * sinT;
-  float belt = min(sdSegment(uv, crankCenter + n1 * r1, camCenter + n1 * r2), sdSegment(uv, crankCenter + n2 * r1, camCenter + n2 * r2));
-  hot = max(hot, stroke(belt, px) * 0.9);
-  // Belt teeth marching along with the crank.
-  float camAngle = angle * 0.5;
-  float camMark = stroke(sdSegment(uv, camCenter, camCenter + r2 * 0.8 * vec2(cos(camAngle), sin(camAngle))), px);
-  lines = max(lines, camMark);
+  /* --------------------------------- Crankcase -------------------------------- */
+  // One cast silhouette: the crank housing, gearbox lobe, oil sump, and cylinder bosses,
+  // blended together with smooth unions so the joins look cast, not drawn.
+  float dCase = length(p) - 0.245;
+  dCase = smin(dCase, length(uv - C - vec2(0.36, -0.04)) - 0.16, 0.06);
+  dCase = smin(dCase, roundBox(uv - C - vec2(0.12, -0.2), vec2(0.2, 0.05), 0.03), 0.05);
+  dCase = smin(dCase, dBase, 0.04);
+  body = max(body, stroke(dCase, px));
+  for (int b = 0; b < 7; b++) {
+    float ba = mix(-2.7, -0.6, float(b) / 6.0);
+    body = max(body, stroke(length(p - 0.225 * vec2(cos(ba), sin(ba))) - 0.006, px));
+  }
+  for (int b = 0; b < 4; b++) {
+    float ba = mix(-1.3, 0.9, float(b) / 3.0);
+    body = max(body, stroke(length(uv - C - vec2(0.36, -0.04) - 0.14 * vec2(cos(ba), sin(ba))) - 0.006, px));
+  }
+  // Front engine mount lug.
+  vec2 lug = uv - C - vec2(-0.27, -0.1);
+  body = max(body, stroke(roundBox(lug, vec2(0.035, 0.022), 0.008), px));
+  body = max(body, stroke(length(lug) - 0.009, px));
 
-  // Flywheel behind the crank, and an accessory gear meshed with its ring gear.
-  flywheel(uv - crankCenter, 0.2, angle, px, lines, blur);
-  vec2 acc = crankCenter + vec2(cos(-0.55), sin(-0.55)) * (0.2 + 0.067);
-  float accAngle = -angle * 3.0 + PI / 12.0;
-  vec2 pa = uv - acc;
-  float aa = atan(pa.y, pa.x) - accAngle;
-  float accTeeth = clamp(cos(aa * 12.0) * 2.4, -1.0, 1.0) * 0.011 * (1.0 - u_rpm * 0.85);
-  lines = max(lines, stroke(length(pa) - 0.067 - accTeeth, px));
-  lines = max(lines, stroke(length(pa) - 0.022, px));
+  /* ------------------------------ Mid: tubes, intake -------------------------- */
+  mid = max(stroke(dTube, px), stroke(dMan, px));
+  occMid = max(solid(dTube, px), solid(dMan, px));
+
+  /* --------------------------- Front: covers and exhaust ---------------------- */
+  // Cam cover: a teardrop at the bottom of the V, where the pushrod tubes meet.
+  float dCam = smin(length(uv - vec2(0.0, -0.03)) - 0.05, length(uv - vec2(0.06, -0.1)) - 0.04, 0.04);
+  // Air cleaner: the round cover over the carburetor, in the V.
+  float dAir = length(uv - vec2(0.0, 0.165)) - 0.085;
+  // Output sprocket, turning slower than the crank through the gearbox.
+  vec2 S = C + vec2(0.44, -0.08);
+  float sprAngle = angle * 0.4;
+  float dSpr = gear(uv - S, 0.055, 15.0, sprAngle, 0.006);
+  // Exhaust headers sweep down from each head into one muffler.
+  // Each header is a short chain of segments; their union rounds the bends.
+  vec2 f1 = portEx[0] + vec2(-0.05, -0.05);
+  float dPipe = sdSegment(uv, portEx[0], f1);
+  dPipe = min(dPipe, sdSegment(uv, f1, vec2(-0.315, -0.2)));
+  dPipe = min(dPipe, sdSegment(uv, vec2(-0.315, -0.2), vec2(-0.3, -0.42)));
+  dPipe = min(dPipe, sdSegment(uv, vec2(-0.3, -0.42), vec2(-0.2, -0.54)));
+  dPipe = min(dPipe, sdSegment(uv, vec2(-0.2, -0.54), vec2(-0.05, -0.59)));
+  dPipe = min(dPipe, sdSegment(uv, vec2(-0.05, -0.59), vec2(0.5, -0.585)));
+  vec2 r1 = portEx[1] + vec2(0.05, -0.05);
+  dPipe = min(dPipe, sdSegment(uv, portEx[1], r1));
+  dPipe = min(dPipe, sdSegment(uv, r1, vec2(0.46, -0.1)));
+  dPipe = min(dPipe, sdSegment(uv, vec2(0.46, -0.1), vec2(0.56, -0.22)));
+  dPipe = min(dPipe, sdSegment(uv, vec2(0.56, -0.22), vec2(0.6, -0.36)));
+  dPipe = min(dPipe, sdSegment(uv, vec2(0.6, -0.36), vec2(0.66, -0.52)));
+  dPipe -= 0.017;
+  float dMuffler = sdSegment(uv, vec2(0.45, -0.565), vec2(1.05, -0.5)) - 0.042;
+
+  // Drive chain from the sprocket off to the rear wheel, links moving with the gearbox.
+  float chainOff = sprAngle * 0.062;
+  float chain = 0.0;
+  for (int r = 0; r < 2; r++) {
+    float y = S.y + (r == 0 ? 0.062 : -0.062);
+    float dir = r == 0 ? 1.0 : -1.0;
+    float run = step(S.x, uv.x);
+    chain = max(chain, stroke(abs(uv.y - y) - 0.006, px) * run);
+    vec2 link = vec2(fract((uv.x - dir * chainOff) / 0.02) * 0.02 - 0.01, uv.y - y);
+    chain = max(chain, (1.0 - smoothstep(0.002, 0.0035, length(link))) * run);
+  }
+  chain = max(chain, stroke(abs(length(uv - S) - 0.062) - 0.006, px) * step(uv.x, S.x));
+
+  front = max(front, stroke(dCam, px));
+  front = max(front, stroke(dCam + 0.01, px) * 0.5);
+  for (int b = 0; b < 3; b++) {
+    vec2 bp = b == 0 ? vec2(-0.03, 0.0) : b == 1 ? vec2(0.03, -0.01) : vec2(0.07, -0.11);
+    front = max(front, stroke(length(uv - bp) - 0.005, px));
+  }
+  front = max(front, stroke(dAir, px));
+  front = max(front, stroke(dAir + 0.013, px) * 0.6);
+  front = max(front, stroke(length(uv - vec2(0.0, 0.165)) - 0.01, px));
+  for (int b = 0; b < 4; b++) {
+    float ba = float(b) * PI * 0.5 + PI * 0.25;
+    front = max(front, stroke(length(uv - vec2(0.0, 0.165) - 0.055 * vec2(cos(ba), sin(ba))) - 0.004, px));
+  }
+  front = max(front, stroke(dSpr, px));
+  front = max(front, stroke(length(uv - S) - 0.02, px));
+  front = max(front, stroke(sdSegment(uv, S, S + 0.04 * vec2(cos(sprAngle), sin(sprAngle))), px) * 0.7);
+  float occSpr = solid(dSpr, px);
+  frontHot = chain * (1.0 - occSpr);
+  // The muffler sits in front of the pipes, and the pipes in front of everything else.
+  float pipes = stroke(dPipe, px) * (1.0 - solid(dMuffler, px));
+  front = max(front, pipes);
+  // Flange bands where each header bolts to its head.
+  for (int i = 0; i < 2; i++) {
+    vec2 a = portEx[i];
+    vec2 b = i == 0 ? f1 : r1;
+    vec2 d = normalize(b - a);
+    vec2 n = vec2(-d.y, d.x) * 0.024;
+    for (int k = 0; k < 2; k++) {
+      vec2 m = a + d * (0.018 + float(k) * 0.014);
+      front = max(front, stroke(sdSegment(uv, m - n, m + n), px));
+    }
+  }
+  front = max(front, stroke(dMuffler, px));
+  for (int b = 0; b < 2; b++) {
+    float bx = b == 0 ? 0.62 : 0.88;
+    float by = mix(-0.565, -0.5, (bx - 0.45) / 0.6);
+    front = max(front, stroke(sdSegment(uv, vec2(bx - 0.01, by - 0.04), vec2(bx + 0.01, by + 0.04)), px) * 0.6);
+  }
+  occFront = max(max(solid(dCam, px), solid(dAir, px)), max(max(occSpr, solid(dPipe, px)), solid(dMuffler, px)));
+  float exhaust = 0.0;
+  float inPipe = solid(dPipe, px) * (1.0 - solid(dMuffler, px));
+  for (int i = 0; i < 2; i++) {
+    vec2 bend = i == 0 ? vec2(-0.315, -0.2) : vec2(0.46, -0.1);
+    vec2 elbow = i == 0 ? f1 : r1;
+    vec2 at = puffTravel[i] < 0.3 ? mix(portEx[i], elbow, puffTravel[i] / 0.3) : mix(elbow, bend, (puffTravel[i] - 0.3) / 0.7);
+    vec2 e = uv - at;
+    exhaust = max(exhaust, exp(-dot(e, e) / 0.0025) * puff[i] * inPipe);
+  }
+  frontHot *= 1.0 - max(solid(dPipe, px), solid(dMuffler, px));
 
   // Dashed center lines through the crank, like a technical drawing.
   float dash = step(0.5, fract((uv.x + uv.y) * 24.0));
-  float centers = stroke(uv.y - crankCenter.y, px) * step(abs(uv.x - crankCenter.x), 0.3);
-  centers = max(centers, stroke(uv.x - crankCenter.x, px) * step(abs(uv.y - crankCenter.y), 0.3));
+  centers = max(centers, stroke(uv.y - C.y, px) * step(abs(uv.x - C.x), 0.3));
+  centers = max(centers, stroke(uv.x - C.x, px) * step(abs(uv.y - C.y), 0.3));
 
+  /* --------------------------------- Compose --------------------------------- */
+  float showBack = (1.0 - occMid) * (1.0 - occFront);
+  float showMid = 1.0 - occFront;
   vec3 color = u_bg;
   color = mix(color, u_ink, grid * 0.08 * pres);
-  color = mix(color, u_ink, blur * 0.08 * pres);
-  color = mix(color, u_ink, centers * dash * 0.35 * pres);
-  color = mix(color, u_ink, lines * 0.85 * pres);
-  color = mix(color, u_accent, hot * min(1.0, pres * 1.3));
+  color = mix(color, u_ink, occFront * 0.05 * pres); // Covers read as solid metal.
+  color = mix(color, u_ink, blur * 0.06 * showBack * pres);
+  color = mix(color, u_ink, centers * dash * 0.3 * showBack * pres);
+  color = mix(color, u_ink, back * 0.55 * showBack * pres);
+  float hotPres = min(1.0, pres * 1.3);
+  // Additive glow so the burn reads as light, not paint.
+  color += u_accent * bloom * 0.35 * (1.0 - occFront) * hotPres;
+  color = mix(color, u_accent, min(1.0, flame * 0.9) * showBack * hotPres);
+  vec3 whiteHot = mix(u_accent, vec3(1.0, 0.96, 0.82), 0.75);
+  color = mix(color, whiteHot, flameCore * showBack * hotPres);
+  color = mix(color, u_accent, flameEdge * showBack * hotPres);
+  color = mix(color, u_accent, backHot * showBack * hotPres);
+  color = mix(color, u_ink, spark * showBack * hotPres);
+  color = mix(color, u_ink, body * 0.85 * showBack * pres);
+  color = mix(color, u_ink, mid * 0.85 * showMid * pres);
+  color = mix(color, u_ink, front * 0.95 * pres);
+  color = mix(color, u_accent, frontHot * 0.9 * hotPres);
+  color = mix(color, u_accent, exhaust * 0.55 * hotPres);
   outColor = vec4(color, 1.0);
 }`;
 
