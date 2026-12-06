@@ -15,6 +15,7 @@
  *   u_res     Drawing buffer size in pixels.
  *   u_time    Seconds since start.
  *   u_mouse   Smoothed pointer position in pixels, origin at the bottom left.
+ *   u_cursor  1 while a real mouse is moving, easing to 0 when idle or on touch screens.
  *   u_dim     Art intensity: 1 in the hero, lower behind text so content stays readable.
  *   u_pulse   A short kick (1 fading to 0) fired by UI events like clicks.
  *   u_clear   How strongly the art steps back behind the hero's text column (0 to 1).
@@ -39,6 +40,7 @@ precision highp int;
 uniform vec2 u_res;
 uniform float u_time;
 uniform vec2 u_mouse;
+uniform float u_cursor;
 uniform float u_dim;
 uniform float u_pulse;
 uniform float u_clear;
@@ -271,8 +273,29 @@ void main() {
   float shock = stroke(dO - (phase - 0.15) / 0.17 * 1.3, px * 2.5) * impact;
   // Firewall base ring.
   float wallBase = stroke(dO - FW, px * 1.5) * wallUp;
+  // Cursor reticle: a targeting decal laid on the floor, so it sits in perspective.
+  // Corner brackets turn slowly and snap tighter on a click, crosshair ticks and a pip
+  // mark the center, and a dashed outer ring counter-rotates. Over a live breach it
+  // locks on and turns red.
+  vec2 rp = q - mq;
+  float dM = length(rp);
+  float rc = 0.0;
+  if (u_cursor > 0.001 && dM < 0.32) {
+    float ra = u_time * 0.5;
+    vec2 bp = abs(mat2(cos(ra), -sin(ra), sin(ra), cos(ra)) * rp);
+    float R = 0.12 - 0.035 * u_pulse;
+    float L = 0.045;
+    float bracket = min(sdSegment(bp, vec2(R, R - L), vec2(R, R)), sdSegment(bp, vec2(R - L, R), vec2(R, R)));
+    vec2 ap = abs(rp);
+    float ticks = min(sdSegment(ap, vec2(0.04, 0.0), vec2(0.085, 0.0)), sdSegment(ap, vec2(0.0, 0.04), vec2(0.0, 0.085)));
+    float pip = 1.0 - smoothstep(0.009 - px, 0.009, dM);
+    float outer = stroke(dM - 0.22, px * 1.1) * step(0.55, fract(atan(rp.y, rp.x) * 8.0 / PI + u_time * 0.25));
+    rc = max(max(stroke(bracket, px * 1.6), stroke(ticks, px * 1.2) * 0.8), max(pip, outer * 0.5));
+  }
+  float reticle = rc * u_cursor * onFloor;
+  float lockedOn = step(length(mq - originNet), FW) * wallUp;
+
   // Click probe: a ring that races outward from where you click.
-  float dM = length(q - mq);
   float probe = u_pulse * stroke(dM - (1.0 - u_pulse) * 2.8, px * 2.5);
 
   /* --------------------------- Firewall curtain (3D) ------------------------ */
@@ -326,6 +349,7 @@ void main() {
   color = mix(color, u_ink, nodes * (0.5 + 0.5 * near) * fog * lod * pres);
   color = mix(color, u_ink, packets * (0.55 + 0.45 * near) * fog * lod * pres);
   color = mix(color, u_ink, probe * 0.7 * fog);
+  color = mix(color, mix(u_ink, u_accent, lockedOn), reticle * 0.85 * max(fog, 0.35));
   color = mix(color, u_accent, redLinks * 0.9 * fog * hot);
   color = mix(color, u_accent, redNodes * fog * hot);
   color = mix(color, u_accent, lock * fog * hot);
