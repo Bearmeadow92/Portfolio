@@ -21,6 +21,7 @@ import { DIFFICULTIES, deal, scramble, starRating, type Card, type Difficulty } 
 
 /** How long a mismatched pair stays face up, in milliseconds. */
 const MISMATCH_MS = 750;
+// How long a peek shows the whole board, and how many moves it costs.
 const PEEK_MS = 1300;
 const PEEK_COST = 2;
 
@@ -45,6 +46,7 @@ interface Round {
   message: string;
 }
 
+// A fresh board for a tier: newly dealt cards, all counters at zero, full peeks.
 function newRound(difficulty: Difficulty): Round {
   const cfg = DIFFICULTIES[difficulty];
   return {
@@ -53,6 +55,19 @@ function newRound(difficulty: Difficulty): Round {
   };
 }
 
+/**
+ * Pseudocode for one game:
+ *   deal a board; the clock starts at the first flip
+ *   flip(card):
+ *     ignore it if input is locked, a peek is running, or the card is already up/solved
+ *     first card of a pair  -> turn it face up
+ *     second card:
+ *       same pair  -> mark solved, grow the streak; all solved -> win, save the record
+ *       different  -> show both, lock input, and after 750 ms turn them back down
+ *                     (Staff mode: every 3rd miss, two face-down cards swap places)
+ *   peek(): if any peeks are left, show every card for 1.3 s and add 2 moves
+ *   won: show stars (fewer moves per pair = more stars) and "New board"
+ */
 export default function CipherMemory() {
   const [difficulty, setDifficulty] = useState<Difficulty>("junior");
   const [round, setRound] = useState(() => newRound("junior"));
@@ -67,6 +82,7 @@ export default function CipherMemory() {
   // Each tier keeps its own record, and `true` means fewer moves is better.
   const { best, submit } = useHighScore(`memory-${difficulty}`, true);
 
+  // Derived values, recomputed each render: the tier's settings, and whether every pair is solved.
   const cfg = DIFFICULTIES[difficulty];
   const won = round.matched.size === cfg.pairs;
 
@@ -89,6 +105,7 @@ export default function CipherMemory() {
     timers.current.push(setTimeout(fn, ms));
   };
 
+  // Starts over, optionally on a new tier: cancel pending timers and reset every piece of state.
   const reset = (next: Difficulty = difficulty) => {
     clearTimers();
     locked.current = false;
@@ -154,6 +171,7 @@ export default function CipherMemory() {
     }, MISMATCH_MS);
   };
 
+  // Peek: spend one peek and 2 moves to see the whole board for PEEK_MS.
   const peek = () => {
     if (round.peeksLeft === 0 || peeking || locked.current || won) return;
     setStarted(true);
@@ -163,6 +181,7 @@ export default function CipherMemory() {
     later(() => setPeeking(false), PEEK_MS);
   };
 
+  // Clock text as m:ss (75 seconds -> "1:15"), and the star rating once the board is solved.
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const stars = won ? starRating(round.moves, cfg.pairs) : 0;
 
@@ -193,6 +212,7 @@ export default function CipherMemory() {
 
       <div className={`grid ${cfg.cols} gap-2 sm:gap-3`}>
         {round.cards.map((card, i) => {
+          // A card faces up when solved, during a peek, or while it is one of the flipped pair.
           const isMatched = round.matched.has(card.pairId);
           const isUp = isMatched || peeking || round.flipped.includes(card.id);
           const justMoved = round.moved.includes(card.id);

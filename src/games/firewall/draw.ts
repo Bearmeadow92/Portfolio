@@ -9,6 +9,14 @@
  * - Glow is a cached radial gradient sprite per color and size, blended additively.
  *   This looks like bloom but costs one drawImage, unlike shadowBlur, which is slow.
  * - Text is the most expensive thing canvas draws, so labels are short and sparse.
+ *
+ * Canvas basics used everywhere below: set a style (fillStyle, strokeStyle, globalAlpha),
+ * describe a shape (beginPath, moveTo, lineTo, arc), then paint it (fill or stroke).
+ * save() and restore() bracket temporary changes like translate and rotate, so the next
+ * shape starts from a clean state.
+ *
+ * Frame order (see drawFrame at the bottom): cached background -> placement preview ->
+ * towers -> enemies -> core -> beams, rings, particles -> cursor aids -> HUD on top.
  */
 import { createLayer, drawPopups, type Palette } from "../engine";
 import type { Enemy, Tower, World } from "./sim";
@@ -18,6 +26,7 @@ import {
   ZERODAY_EXPOSURE, comboMultiplier, mulberry32, polyVulnerable, type AbilityKind, type Graph, type TowerKind,
 } from "./rules";
 
+// One monospace font for every label, and a helper that builds a canvas font string.
 const MONO = "'Geist Mono', ui-monospace, monospace";
 const font = (size: number, weight = 500) => `${weight} ${size}px ${MONO}`;
 
@@ -46,6 +55,7 @@ function glowSprite(color: string, radius: number): HTMLCanvasElement {
   return sprite;
 }
 
+// Draws a cached glow sprite centered at (x, y).
 function glow(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, radius: number, alpha = 1) {
   const r = Math.max(4, Math.round(radius));
   ctx.globalAlpha = alpha;
@@ -58,7 +68,17 @@ function glow(ctx: CanvasRenderingContext2D, x: number, y: number, color: string
 /*                                 Background                                 */
 /* -------------------------------------------------------------------------- */
 
-/** Paints the static network once: dot grid, links, nodes, gates, and ring guides. */
+/**
+ * Paints the static network once: dot grid, links, nodes, gates, and ring guides.
+ *
+ * Pseudocode (each step paints over the one before):
+ *   background color, plus a faint blue glow toward the core
+ *   a dot every 24 units
+ *   every link as one faint line (each link once: only when the other id is larger)
+ *   every node as a small hollow circle; every gate as four red corner brackets
+ *   the HUD bar's panel along the bottom
+ * Rebuilt only when a new map is made, then reused by every frame.
+ */
 export function paintBackground(graph: Graph, p: Palette): HTMLCanvasElement {
   return createLayer(W, H, (ctx) => {
     ctx.fillStyle = p.bg;
@@ -153,6 +173,7 @@ const CRACKS: number[][] = (() => {
   });
 })();
 
+// Traces a hexagon of radius r (corner to center) around (x, y), turned by `rot` radians.
 function hexPath(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot = 0) {
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
@@ -163,6 +184,13 @@ function hexPath(ctx: CanvasRenderingContext2D, x: number, y: number, r: number,
   ctx.closePath();
 }
 
+/**
+ * The core the player defends. Pseudocode:
+ *   color by integrity: blue above 50%, amber above 25%, red below
+ *   a pulsing glow (brighter right after a breach), two rotating orbit rings
+ *   an integrity ring: the colored arc is the share of integrity left
+ *   two nested hexagons for the body; more cracks appear as integrity drops
+ */
 function drawCore(ctx: CanvasRenderingContext2D, w: World, p: Palette, t: number) {
   const frac = w.integrity / w.mods.maxIntegrity;
   const color = frac > 0.5 ? p.accent2 : frac > 0.25 ? p.warn : p.bad;
@@ -276,6 +304,13 @@ export function towerIcon(ctx: CanvasRenderingContext2D, kind: TowerKind, x: num
   }
 }
 
+/**
+ * One tower. Pseudocode:
+ *   color: red if locked by ransomware, bright while overclocked, else blue
+ *   its area effect underneath (sandbox zone, scanner radar sweep, honeypot lure range)
+ *   a round base with the tower's icon, glowing brighter when it acts
+ *   honeypot: capacity pips around the rim; locked: a red padlock badge
+ */
 function drawTower(ctx: CanvasRenderingContext2D, tw: Tower, w: World, p: Palette, t: number) {
   const locked = tw.locked > 0;
   const color = locked ? p.bad : w.overclock > 0 ? p.accent : p.accent2;
@@ -359,6 +394,7 @@ function drawTower(ctx: CanvasRenderingContext2D, tw: Tower, w: World, p: Palett
 /*                                   Enemies                                  */
 /* -------------------------------------------------------------------------- */
 
+// Small text centered under a threat. Empty text draws nothing.
 function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, alpha = 0.85) {
   if (!text) return;
   ctx.globalAlpha = alpha;
@@ -370,6 +406,7 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.globalAlpha = 1;
 }
 
+// Traces a regular polygon with `sides` corners (used for polymorphic shapes and bosses).
 function polygon(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, sides: number, rot: number) {
   ctx.beginPath();
   for (let i = 0; i < sides; i++) {
@@ -380,6 +417,7 @@ function polygon(ctx: CanvasRenderingContext2D, x: number, y: number, r: number,
   ctx.closePath();
 }
 
+// A thin health bar above a boss: a gray track, with red for the hit points left.
 function bossBar(ctx: CanvasRenderingContext2D, e: Enemy, p: Palette, y: number) {
   ctx.fillStyle = p.border;
   ctx.fillRect(e.x - 30, y, 60, 4);
@@ -387,6 +425,17 @@ function bossBar(ctx: CanvasRenderingContext2D, e: Enemy, p: Palette, y: number)
   ctx.fillRect(e.x - 30, y, 60 * Math.max(0, e.hp / e.maxHp), 4);
 }
 
+/**
+ * One threat (or legit packet). Each kind has its own look, so players learn to read the
+ * map at a glance:
+ *   legit / trojan  green circle (a disguised trojan flickers red now and then)
+ *   exploit      a red diamond              worm     a head with one trailing segment per hp
+ *   ddos / bot   small red arrows pointing along their link
+ *   poly         a shape that keeps changing; red when vulnerable, gray and ringed when not
+ *   botnet       a hexagon with three orbiting dots, labeled C2
+ *   bosses       large distinct shapes (ransomware is a padlock) with a health bar
+ * Status overlays come last: scanner mark (corner brackets), frozen ring, white hit flash.
+ */
 function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, w: World, p: Palette, t: number) {
   const stats = KINDS[e.kind];
   const r = stats.radius;
@@ -626,6 +675,7 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, w: World, p: Palette
 /*                                     HUD                                    */
 /* -------------------------------------------------------------------------- */
 
+// Layout of the bottom HUD bar. barHit (input) and drawHud (drawing) both use these.
 const BAR_Y = PLAY_H + 8;
 const BAR_H = H - PLAY_H - 16;
 const TOWER_W = 124;
@@ -648,6 +698,8 @@ export function barHit(x: number, y: number): { type: "tower"; kind: TowerKind }
   return null;
 }
 
+// Starts a path for a button outline. The design uses square corners, so despite its name
+// this is a plain rectangle.
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
   ctx.beginPath();
   ctx.rect(x, y, w, h);
@@ -669,6 +721,14 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): st
   return lines;
 }
 
+/**
+ * The heads-up display, drawn over the play field. Pseudocode:
+ *   top left: wave number and progress    top right: credits and combo
+ *   a threat radar of what is on the map, and the newest threat intel card
+ *   during the build stage: "press Space to launch"
+ *   bottom bar: tower buttons (dimmed if unaffordable), ability buttons with a cooldown
+ *   sweep, and a tooltip for whichever button the mouse is over
+ */
 function drawHud(ctx: CanvasRenderingContext2D, w: World, p: Palette, t: number) {
   ctx.textBaseline = "alphabetic";
 

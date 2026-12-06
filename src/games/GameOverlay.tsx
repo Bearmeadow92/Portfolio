@@ -31,7 +31,16 @@ interface Props {
   children?: ReactNode;
 }
 
-/** Menu, pause, and game over screen layered on top of a game canvas. */
+/**
+ * Menu, pause, and game over screen layered on top of a game canvas.
+ *
+ * Pseudocode (one screen per phase):
+ *   playing / intermission -> render nothing
+ *   menu   -> title, tagline, the controls list, "Start game"
+ *   paused -> "Paused", Resume, Restart
+ *   over   -> "New record" or "Game over", the score, the personal best, any extra
+ *             stats the game passes in, "Play again"
+ */
 export function GameOverlay({ phase, title, tagline, controls, score, scoreLabel = "Score", best, isRecord, onStart, onResume, children }: Props) {
   // During play the overlay renders nothing, so the canvas underneath gets every click.
   // autoFocus on each screen's main button lets keyboard players press Enter to go.

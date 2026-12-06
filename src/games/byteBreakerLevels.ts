@@ -9,6 +9,7 @@
  * neighbors constant time instead of a scan over every brick.
  */
 
+// Board size in bricks. Index math everywhere below uses these two numbers.
 export const COLS = 10;
 export const ROWS = 8;
 
@@ -78,6 +79,14 @@ export const levelName = (level: number) => LEVELS[(level - 1) % LEVELS.length]!
  * After the last layout the levels repeat, with one extra hit point per full cycle.
  *
  * @returns The grid and the number of breakable bricks (everything except tech debt).
+ *
+ * Pseudocode:
+ *   layout = LEVELS[level - 1], wrapping around after the last one
+ *   bonusHp = how many times the levels have looped
+ *   for every row and column:
+ *     "#" -> steel (infinite hp)   "X" -> explosive (1 hp)
+ *     "1".."3" -> that many hp + bonusHp (armored if more than 1)   "." -> empty
+ *     count every brick that is not steel as "breakable"
  */
 export function buildGrid(level: number): { grid: Grid; breakable: number } {
   const layout = LEVELS[(level - 1) % LEVELS.length]!.rows;
@@ -104,7 +113,12 @@ export function buildGrid(level: number): { grid: Grid; breakable: number } {
   return { grid, breakable };
 }
 
-/** Indices of the up to eight cells surrounding `index`. O(1). */
+/**
+ * Indices of the up to eight cells surrounding `index`. O(1).
+ *
+ * Pseudocode: turn the index into (row, col); try every offset -1..1 in both directions
+ * except (0, 0); keep the ones still on the board; turn them back into indexes.
+ */
 export function neighbors(index: number): number[] {
   const row = Math.floor(index / COLS);
   const col = index % COLS;
@@ -129,6 +143,15 @@ export function neighbors(index: number): number[] {
  * once and the total cost is O(k) for k destroyed bricks.
  *
  * @returns Every destroyed brick with its grid index, in blast order. The grid is mutated.
+ *
+ * Pseudocode:
+ *   stack = [start]
+ *   while the stack is not empty:
+ *     take a cell; if it is empty (already destroyed), skip it
+ *     clear it from the grid and record it
+ *     if it was explosive: push all of its neighbors onto the stack
+ * Clearing a cell before its neighbors are visited is what stops two explosives next to
+ * each other from triggering one another forever.
  */
 export function detonate(grid: Grid, start: number): { index: number; brick: Brick }[] {
   const destroyed: { index: number; brick: Brick }[] = [];

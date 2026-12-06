@@ -4,12 +4,24 @@
  *
  * Pure data and functions only. No canvas, DOM, or React, so all of it is unit tested
  * and the balance can be tuned in one place.
+ *
+ * Map of this file:
+ *   Layout         canvas and play field sizes, the core's position
+ *   Seeded random  mulberry32, so a seed always builds the same map
+ *   Network map    buildGraph (nodes and links), shortestPaths (Dijkstra), nextHop
+ *   Threats        KINDS, the balance table for every threat type
+ *   Waves          waveConfig (what spawns, how fast) and rollKind
+ *   Towers         the four defenses and their numbers
+ *   Abilities      EMP, Quarantine, Patch, Overclock
+ *   Research       the upgrade tree, modifiers(), and sanitizeLab() for saved progress
+ *   Threat intel   the one-line real-world lesson for each threat
  */
 
 /* -------------------------------------------------------------------------- */
 /*                                   Layout                                   */
 /* -------------------------------------------------------------------------- */
 
+// Logical canvas size in game units. The CSS scales it to fit; the math never changes.
 export const W = 960;
 export const H = 600;
 /** Height of the play field. The HUD bar sits below it. */
@@ -72,12 +84,14 @@ const RINGS = [
 const RING_STRETCH = 1.55; // Horizontal stretch, so the map uses the wide canvas.
 const GATE_COUNT = 8;
 
+// Connects two nodes both ways, skipping self links and duplicates.
 function link(nodes: GraphNode[], a: number, b: number) {
   if (a === b || nodes[a]!.links.includes(b)) return;
   nodes[a]!.links.push(b);
   nodes[b]!.links.push(a);
 }
 
+// Straight line distance between two nodes, in game units (Pythagoras via Math.hypot).
 const distance = (a: GraphNode, b: GraphNode) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /**
@@ -86,6 +100,19 @@ const distance = (a: GraphNode, b: GraphNode) => Math.hypot(a.x - b.x, a.y - b.y
  * nearest inner node, so every node has a path to the core.
  *
  * O(n^2) for n nodes, which is about 40, and it runs once per game.
+ *
+ * Pseudocode:
+ *   rng = seeded random, so the same seed rebuilds the same map
+ *   add the core at the center
+ *   for each of the 3 rings: place its nodes evenly around an ellipse, slightly jittered
+ *   link the core to every node of ring 1
+ *   for each ring:
+ *     link neighbors around the ring (ring 1 always; outer rings skip about 28% of links,
+ *     which creates choke points)
+ *     link each node inward to its nearest node on the ring inside it (sometimes two)
+ *   place 8 gates where evenly spaced rays from the center hit the map edge, and link each
+ *   gate to its two nearest outer ring nodes
+ *   compute every node's distance to the core (shortestPaths) and return the map
  */
 export function buildGraph(seed: number): Graph {
   const rng = mulberry32(seed);
@@ -150,7 +177,18 @@ export function buildGraph(seed: number): Graph {
   return { nodes, dist: shortestPaths(nodes), gates };
 }
 
-/** Dijkstra from the core. O(n^2) with a plain array, ideal for a graph this small. */
+/**
+ * Dijkstra from the core. O(n^2) with a plain array, ideal for a graph this small.
+ *
+ * Pseudocode:
+ *   dist[every node] = infinity; dist[core] = 0
+ *   repeat once per node:
+ *     u = the unfinished node with the smallest dist (stop if none is reachable)
+ *     mark u finished
+ *     for each neighbor v of u:
+ *       if going through u is shorter (dist[u] + length of u-v < dist[v]): update dist[v]
+ *   return dist
+ */
 export function shortestPaths(nodes: GraphNode[]): Float64Array {
   // How Dijkstra works: every node starts infinitely far from the core except the core
   // itself. Repeatedly take the closest node not yet finalized, mark it done, and see if
@@ -180,6 +218,13 @@ export function shortestPaths(nodes: GraphNode[]): Float64Array {
  * Picks the next hop toward the core. Any neighbor that is strictly closer qualifies,
  * and among those within 30% of the best, one is chosen at random, so traffic spreads
  * across parallel routes instead of marching in a single file.
+ *
+ * Pseudocode:
+ *   options = neighbors strictly closer to the core than this node
+ *   none? -> head for the core (0) directly (only the core's own neighbors hit this)
+ *   best = the smallest distance among options
+ *   good = options within 30% of best
+ *   return a random one of `good`
  */
 export function nextHop(graph: Graph, from: number, rng: () => number = Math.random): number {
   const here = graph.dist[from]!;
@@ -263,6 +308,14 @@ const BOSS_ORDER: readonly BossKind[] = ["ransomware", "rootkit", "zeroday"];
  * Difficulty for a wave. New threat types unlock one at a time so players learn each
  * mechanic: worms (wave 2), trojans (3), DDoS (4), polymorphic (6), botnets (7).
  * Every fifth wave adds a boss, cycling through the three, tougher each cycle.
+ *
+ * Pseudocode:
+ *   weights = how common each kind is this wave (0 if it has not unlocked yet; legit
+ *             traffic slowly thins out as waves go on)
+ *   table = the weights as cumulative fractions that end at 1.0 (see the example below)
+ *   boss = on every 5th wave, the next boss in the rotation
+ *   count, interval, speed = more threats, arriving faster, moving faster each wave,
+ *                            each capped so late waves stay playable
  */
 export function waveConfig(wave: number): WaveConfig {
   const weights: [Kind, number][] = [
@@ -298,12 +351,16 @@ export function waveConfig(wave: number): WaveConfig {
   };
 }
 
-/** Picks a kind from a wave's table. `roll` is injectable for deterministic tests. */
+/**
+ * Picks a kind from a wave's table. `roll` is injectable for deterministic tests.
+ * Pseudocode: walk the table and return the first kind whose upper bound is above the roll.
+ */
 export function rollKind(cfg: WaveConfig, roll = Math.random()): Kind {
   for (const [kind, bound] of cfg.table) if (roll < bound) return kind;
   return "exploit";
 }
 
+// Credits paid for clearing a wave. Later waves pay more.
 export const waveBonus = (wave: number) => 30 + wave * 5;
 
 /** Score multiplier: +1 for every eight kills in a row, capped at x5. */
@@ -325,6 +382,7 @@ export interface TowerDef {
   blurb: string;
 }
 
+// The four defenses. Each blurb is also the real security idea the tower stands for.
 export const TOWERS: Record<TowerKind, TowerDef> = {
   firewall: { kind: "firewall", name: "Firewall", cost: 60, range: 110, hotkey: "1", blurb: "Filters hostile packets in range." },
   scanner: { kind: "scanner", name: "Scanner", cost: 45, range: 120, hotkey: "2", blurb: "Reveals hidden threats. Marked threats take +50% damage." },
@@ -333,6 +391,7 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
 };
 export const TOWER_ORDER: readonly TowerKind[] = ["firewall", "scanner", "sandbox", "honeypot"];
 
+// Tower tuning: seconds between firewall shots, sandbox slow, scanner damage bonus, honeypot size.
 export const FIREWALL_INTERVAL = 0.9;
 export const SANDBOX_SLOW = 0.55; // Speed multiplier inside a sandbox.
 export const MARK_MULTIPLIER = 1.5;
@@ -354,6 +413,7 @@ export interface AbilityDef {
   blurb: string;
 }
 
+// The four abilities, each on its own cooldown (in seconds) and hotkey.
 export const ABILITIES: Record<AbilityKind, AbilityDef> = {
   emp: { kind: "emp", name: "EMP", hotkey: "Q", cooldown: 30, blurb: "Destroys every non-boss threat on the network." },
   quarantine: { kind: "quarantine", name: "Quarantine", hotkey: "W", cooldown: 18, blurb: "Click an area to freeze threats there for 4s." },
@@ -362,6 +422,7 @@ export const ABILITIES: Record<AbilityKind, AbilityDef> = {
 };
 export const ABILITY_ORDER: readonly AbilityKind[] = ["emp", "quarantine", "patch", "overclock"];
 
+// Ability tuning: quarantine area and length, patch heal, overclock length, EMP damage to bosses.
 export const QUARANTINE_RADIUS = 110;
 export const QUARANTINE_TIME = 4;
 export const PATCH_AMOUNT = 25;
@@ -384,6 +445,8 @@ export interface ResearchDef {
   blurb: string;
 }
 
+// The research tree: three branches (Hardening, Tooling, Response), each a chain of three.
+// You must own a node's `requires` before buying it. Costs rise down each branch.
 export const RESEARCH: readonly ResearchDef[] = [
   { id: "h1", branch: "Hardening", name: "Reinforced Core", cost: 2, requires: null, blurb: "+20 max integrity." },
   { id: "h2", branch: "Hardening", name: "Defense in Depth", cost: 3, requires: "h1", blurb: "Breaches deal 20% less damage." },
@@ -396,6 +459,7 @@ export const RESEARCH: readonly ResearchDef[] = [
   { id: "r3", branch: "Response", name: "Threat Intel", cost: 4, requires: "r2", blurb: "Trojans are always visible, and rootkits show faintly." },
 ];
 
+// Every number research can change. The simulation reads these instead of the raw constants.
 export interface Modifiers {
   maxIntegrity: number;
   breachMul: number;
@@ -411,7 +475,10 @@ export interface Modifiers {
 
 export const STARTING_CREDITS = 120;
 
-/** Turns owned research into the numbers the game actually uses. */
+/**
+ * Turns owned research into the numbers the game actually uses.
+ * Pseudocode: start from the base values; for each owned upgrade, apply its bonus.
+ */
 export function modifiers(owned: readonly ResearchId[]): Modifiers {
   const has = (id: ResearchId) => owned.includes(id);
   return {
@@ -443,11 +510,18 @@ export interface Lab {
   owned: ResearchId[];
 }
 
+// Every real research id, for O(1) "is this id genuine?" checks in sanitizeLab.
 const VALID_RESEARCH = new Set<string>(RESEARCH.map((r) => r.id));
 
 /**
  * The saved lab comes from localStorage, which anyone can edit, so it is treated as
  * untrusted input: unknown or duplicate ids are dropped and points are clamped to 0..999.
+ *
+ * Pseudocode:
+ *   not an object?          -> treat it as empty
+ *   points: a finite number -> round down and clamp to 0..999; anything else -> 0
+ *   owned: an array         -> keep only strings that are real research ids, once each;
+ *                              anything else -> empty list
  */
 export function sanitizeLab(raw: unknown): Lab {
   // The same mindset as validating a web form on the server: never assume stored data

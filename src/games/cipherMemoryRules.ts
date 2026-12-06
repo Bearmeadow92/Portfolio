@@ -1,6 +1,10 @@
 /**
  * @file Cipher Memory rules: the deck, difficulty tiers, shuffling, and scoring.
  * Pure functions only, so everything here is unit tested.
+ *
+ * "Pure" means each function's output depends only on its inputs, and it changes nothing
+ * outside itself. Randomness is passed in as `rng`, so a test can supply a fake one and
+ * get the same answer every time.
  */
 
 export interface CardSymbol {
@@ -9,6 +13,7 @@ export interface CardSymbol {
   name: string;
 }
 
+// The deck: 14 programming symbols. A game uses 8, 10 or 12 of them, picked at random.
 export const SYMBOLS: readonly CardSymbol[] = [
   { glyph: "</>", name: "HTML tag" },
   { glyph: "{ }", name: "Object literal" },
@@ -47,6 +52,7 @@ export interface DifficultyConfig {
   blurb: string;
 }
 
+// The three tiers, named after engineering levels. Staff adds the scramble twist.
 export const DIFFICULTIES: Record<Difficulty, DifficultyConfig> = {
   junior: { label: "Junior", pairs: 8, cols: "grid-cols-4", peeks: 2, scrambleEvery: 0, blurb: "8 pairs. A warm up." },
   senior: { label: "Senior", pairs: 10, cols: "grid-cols-5", peeks: 2, scrambleEvery: 0, blurb: "10 pairs. Stay focused." },
@@ -69,7 +75,14 @@ export function shuffle<T>(input: readonly T[], rng: () => number = Math.random)
   return arr;
 }
 
-/** Deals a shuffled board with `pairs` random symbols, two cards each. O(n). */
+/**
+ * Deals a shuffled board with `pairs` random symbols, two cards each. O(n).
+ *
+ * Pseudocode:
+ *   chosen = shuffle the deck, take the first `pairs` symbols
+ *   for each chosen symbol: make two cards with the same pairId and ids 2p and 2p + 1
+ *   return the cards shuffled
+ */
 export function deal(pairs: number, rng: () => number = Math.random): Card[] {
   const chosen = shuffle(SYMBOLS, rng).slice(0, pairs);
   // Ids are pairId * 2 and pairId * 2 + 1, so the two cards of a pair differ only in the
@@ -87,6 +100,12 @@ export function deal(pairs: number, rng: () => number = Math.random): Card[] {
  *
  * @returns The new board and the ids of the two cards that moved, or the same board
  *          and an empty list when fewer than two cards are eligible.
+ *
+ * Pseudocode:
+ *   open = board positions of every card not yet matched
+ *   fewer than two? -> nothing to swap
+ *   pick two different random positions from `open`, swap those two cards
+ *   return the new board and which two cards moved (the UI outlines them briefly)
  */
 export function scramble(cards: readonly Card[], matched: ReadonlySet<number>, rng: () => number = Math.random): { cards: Card[]; moved: number[] } {
   // Board positions of every card that is still face down and unsolved.
