@@ -40,6 +40,9 @@ import { COLS, ROWS, buildGrid, chainMultiplier, detonate, levelName, type Brick
 /*                                  Constants                                 */
 /* -------------------------------------------------------------------------- */
 
+// The game is designed in fixed logical units (800 by 500). The canvas is scaled by
+// CSS to fit the window, and toLocal converts pointer positions back into these units,
+// so all the math below is resolution independent.
 const W = 800;
 const H = 500;
 const PADDLE_Y = H - 34;
@@ -49,6 +52,7 @@ const BALL_R = 7;
 const GAP = 5;
 const MARGIN = 30;
 const TOP = 56;
+// Bricks share the width left after the side margins and the gaps between columns.
 const BRICK_W = (W - MARGIN * 2 - GAP * (COLS - 1)) / COLS;
 const BRICK_H = 20;
 /** Distance between the left (or top) edges of neighboring bricks. */
@@ -93,6 +97,11 @@ interface Bolt {
   y: number;
 }
 
+/**
+ * The whole game state in one mutable object, held in a ref. The 60 fps loop edits it
+ * in place, so React never re-renders during play. React state is used only for the
+ * few things the DOM shows (the menu, pause and game over screens).
+ */
 interface World {
   grid: Grid;
   /** Breakable bricks left. Reaching zero clears the level. */
@@ -128,6 +137,7 @@ interface World {
 /*                              World construction                            */
 /* -------------------------------------------------------------------------- */
 
+// Ball speed in units per second: faster each level, capped so it stays playable.
 const baseSpeed = (level: number) => Math.min(350 + level * 22, 540);
 
 const stuckBall = (paddleX: number): Ball => ({ x: paddleX, y: PADDLE_Y - BALL_R - 1, vx: 0, vy: 0, stuck: true });
@@ -158,6 +168,8 @@ function newWorld(): World {
 }
 
 /** Center of the brick at a grid index, in canvas coordinates. O(1). */
+// The grid is a flat array in row major order: index = row * COLS + col. So the
+// column is index % COLS and the row is floor(index / COLS).
 const brickCenter = (index: number) => ({
   x: MARGIN + (index % COLS) * CELL_W + BRICK_W / 2,
   y: TOP + Math.floor(index / COLS) * CELL_H + BRICK_H / 2,
@@ -195,6 +207,8 @@ export default function ByteBreaker() {
       if (!b.stuck) continue;
       b.stuck = false;
       // A slightly random angle makes every serve feel different.
+      // Canvas y grows downward, so straight up is -90 degrees (-PI/2). The random part adds
+      // up to about 17 degrees either side. cos and sin turn the angle into a velocity.
       const angle = Math.random() * 0.6 - 0.3 - Math.PI / 2;
       b.vx = Math.cos(angle) * speed;
       b.vy = Math.sin(angle) * speed;
@@ -210,6 +224,8 @@ export default function ByteBreaker() {
     }
     w.remaining--;
     w.chain++;
+    // Tougher bricks, later levels and longer chains (bricks broken without touching
+    // the paddle) all multiply the payout.
     const gained = 10 * brick.maxHp * w.level * chainMultiplier(w.chain);
     w.score += gained;
     w.popups.push({ x, y, text: `+${gained}`, life: 0.7, color: p.accent });
@@ -278,6 +294,8 @@ export default function ByteBreaker() {
 
   /* --------------------------------- Input --------------------------------- */
 
+  // Keyboard input only records which keys are held. The game loop reads those flags
+  // every frame, which gives smooth movement instead of the stutter of key repeat.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
@@ -338,6 +356,8 @@ export default function ByteBreaker() {
     // Paddle. The bounce angle depends on where the ball lands, which gives the player aim control.
     const half = w.paddleW / 2;
     if (b.vy > 0 && b.y + BALL_R >= PADDLE_Y && b.y - BALL_R <= PADDLE_Y + PADDLE_H && Math.abs(b.x - w.paddleX) <= half + BALL_R) {
+      // offset is -1 at the paddle's left tip, 0 in the middle, +1 at the right tip.
+      // The new direction keeps the ball's speed but aims it by where it landed.
       const offset = clamp((b.x - w.paddleX) / half, -1, 1);
       const angle = offset * (Math.PI / 3); // Up to 60 degrees from vertical.
       const speed = Math.hypot(b.vx, b.vy);
@@ -350,6 +370,8 @@ export default function ByteBreaker() {
     }
 
     // Bricks. Only the grid cells under the ball's bounding box are tested: O(1).
+    // Convert the ball's bounding box into a range of grid columns (c0..c1) and rows
+    // (r0..r1). A ball is smaller than a brick, so this is at most 2 by 2 cells.
     const c0 = Math.max(0, Math.floor((b.x - BALL_R - MARGIN) / CELL_W));
     const c1 = Math.min(COLS - 1, Math.floor((b.x + BALL_R - MARGIN) / CELL_W));
     const r0 = Math.max(0, Math.floor((b.y - BALL_R - TOP) / CELL_H));
@@ -364,6 +386,9 @@ export default function ByteBreaker() {
         const bx = MARGIN + c * CELL_W;
         const by = TOP + r * CELL_H;
         // Closest point on the brick to the ball center.
+        // Circle vs rectangle test: clamp the ball's center into the rectangle to find the
+        // rectangle's closest point. If that point is within one radius, they touch.
+        // Comparing squared distances avoids a square root.
         const dx = b.x - clamp(b.x, bx, bx + BRICK_W);
         const dy = b.y - clamp(b.y, by, by + BRICK_H);
         if (dx * dx + dy * dy > BALL_R * BALL_R) continue;
@@ -375,6 +400,8 @@ export default function ByteBreaker() {
         }
 
         // Bounce on the axis with the smaller overlap.
+        // Decide which face was hit: the axis with the shallower overlap is the side the ball
+        // came through. Hitting the side of a brick flips vx, the top or bottom flips vy.
         const overlapX = Math.min(b.x + BALL_R - bx, bx + BRICK_W - (b.x - BALL_R));
         const overlapY = Math.min(b.y + BALL_R - by, by + BRICK_H - (b.y - BALL_R));
         if (overlapX < overlapY) b.vx = b.x < bx + BRICK_W / 2 ? -Math.abs(b.vx) : Math.abs(b.vx);
@@ -401,6 +428,7 @@ export default function ByteBreaker() {
     if (keys.current.right) w.targetX += 640 * dt;
     w.paddleW = w.wideTimer > 0 ? 170 : PADDLE_W;
     w.targetX = clamp(w.targetX, w.paddleW / 2, W - w.paddleW / 2);
+    // Ease toward the target, which smooths jittery mouse and touch input.
     w.paddleX += (w.targetX - w.paddleX) * Math.min(1, dt * 18);
 
     // Balls, sub-stepped to prevent tunneling.
@@ -413,6 +441,9 @@ export default function ByteBreaker() {
         continue;
       }
       const speed = Math.hypot(b.vx, b.vy);
+      // Split this frame's movement into enough small steps that each one is shorter than
+      // most of the ball's radius. A fast ball in one big step could jump clean over a
+      // brick between frames ("tunneling"), and the collision would be missed.
       const steps = Math.max(1, Math.ceil((speed * scaled) / (BALL_R * 0.8)));
       let alive = true;
       for (let s = 0; s < steps && alive; s++) alive = stepBall(w, b, scaled / steps, p);
@@ -424,6 +455,7 @@ export default function ByteBreaker() {
       const minVy = speed * 0.2;
       if (Math.abs(b.vy) < minVy) {
         b.vy = b.vy < 0 ? -minVy : minVy;
+        // Rebalance vx so the overall speed is unchanged (Pythagoras: vx^2 + vy^2 = speed^2).
         b.vx = Math.sign(b.vx || 1) * Math.sqrt(speed * speed - minVy * minVy);
       }
     }
@@ -541,11 +573,16 @@ export default function ByteBreaker() {
     const p = paletteRef.current;
     if (!ctx || !p) return;
     const w = world.current;
+    // Bricks change rarely (only when hit), so they are painted to an offscreen canvas
+    // and copied in with one drawImage per frame, instead of redrawing 100 rounded
+    // rectangles and labels every frame.
     if (w.dirty || !brickLayer.current) paintBricks(w, p);
 
     ctx.save();
     ctx.fillStyle = p.bg;
     ctx.fillRect(0, 0, W, H);
+    // Screen shake: offset the whole scene by a random amount that decays over time.
+    // save() and restore() undo the offset before the HUD is drawn, so text stays still.
     if (w.shake > 0) ctx.translate((Math.random() - 0.5) * w.shake, (Math.random() - 0.5) * w.shake);
     ctx.drawImage(brickLayer.current!.canvas, 0, 0, W, H);
 
@@ -579,6 +616,8 @@ export default function ByteBreaker() {
     }
 
     // Paddle with glow (red tips while lasers are active).
+    // shadowBlur is the simplest canvas glow. It is costly per shape, so it is used only
+    // for the one paddle and the few balls, never for bricks or particles.
     ctx.shadowColor = p.accent;
     ctx.shadowBlur = 18;
     ctx.fillStyle = p.accent;
@@ -651,6 +690,8 @@ export default function ByteBreaker() {
     }
   };
 
+  // The loop always runs while the window is open: it updates the world only while
+  // playing, but keeps drawing so the paused board stays visible behind the overlay.
   useGameLoop((dt) => {
     if (phase === "playing") update(dt);
     draw();
