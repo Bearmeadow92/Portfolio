@@ -60,7 +60,10 @@ There is no state library. Three patterns cover everything:
   - *Glyph* raymarches once per character cell and draws glyphs from a 5x7 bitmap font
     stored as integers (split in two, since 35 bits do not fit in a 32-bit int).
   - *Drivetrain* is pure 2D distance fields (a slider crank solved per cylinder), so it
-    is cheap. Its crank angle is integrated on the CPU (see below).
+    is cheap. Parts are drawn in layers, and each nearer solid part (covers, pipes) masks
+    the lines behind it, so the drawing reads as layered metal. Valve lift and the
+    combustion flash come from each cylinder's position in its 720 degree cycle. Its crank
+    angle is integrated on the CPU (see below).
   - *Chrome* is a raymarched signed distance field (chamfered hex prisms and a helical
     thread). Reflection lookups are offset by surface position to fake nearby studio
     lights, which gives flat faces the gradients of a real product shot.
