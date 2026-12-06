@@ -215,18 +215,24 @@ void main() {
   /* ------------------------------- The network ----------------------------- */
   float links = 0.0, packets = 0.0, nodes = 0.0, redLinks = 0.0, redNodes = 0.0;
 
-  // The cursor's spot on the floor, for the sensor ring.
+  // The cursor's spot on the floor: nearby nodes brighten, and clicks send a probe from it.
   vec3 mrd = rayDir(m);
   float mt = ro.y / max(-mrd.y, 0.02);
   vec2 mq = (ro + mrd * mt).xz + vec2(0.0, u_time * SCROLL);
   float near = exp(-dot(q - mq, q - mq) * 3.0);
+
+  // Containment: infection only ever shows inside the firewall's footprint. A link is
+  // flagged by its midpoint, so without this a link that starts inside would paint red
+  // all the way out past the wall. Outside the wall the same link stays white.
+  float dO = length(q - originNet);
+  float contained = 1.0 - smoothstep(FW - px, FW, dO);
 
   vec2 cell = floor(q / SP);
   for (int j = -1; j <= 1; j++) {
     for (int i = -1; i <= 1; i++) {
       vec2 k = cell + vec2(float(i), float(j));
       vec2 a = nodePos(k);
-      float infectedA = step(length(a - originNet), spread) * alive;
+      float infectedA = step(length(a - originNet), spread) * alive * contained;
       float r = max(0.014, px * 1.3);
       float dn = length(q - a);
       float dot_ = 1.0 - smoothstep(r - px, r, dn);
@@ -239,7 +245,7 @@ void main() {
         vec2 id = k * 3.0 + float(e);
         if (hash(id + 3.1) > (e == 2 ? 0.3 : 0.75)) continue;
         vec2 b = nodePos(k + dir);
-        float infected = step(length(mix(a, b, 0.5) - originNet), spread) * alive;
+        float infected = step(length(mix(a, b, 0.5) - originNet), spread) * alive * contained;
         float l = stroke(sdSegment(q, a, b), px);
         links = max(links, l * (1.0 - infected));
         redLinks = max(redLinks, l * infected);
@@ -256,7 +262,6 @@ void main() {
   }
 
   /* ------------------------- Floor effects (network space) ------------------ */
-  float dO = length(q - originNet);
   float angO = atan(q.y - originNet.y, q.x - originNet.x);
   // Lock-on: a dashed ring closing in on the target before the strike.
   float lockR = mix(0.6, 0.07, smoothstep(0.0, 0.14, phase));
@@ -266,9 +271,8 @@ void main() {
   float shock = stroke(dO - (phase - 0.15) / 0.17 * 1.3, px * 2.5) * impact;
   // Firewall base ring.
   float wallBase = stroke(dO - FW, px * 1.5) * wallUp;
-  // Cursor sensor ring and click probe.
+  // Click probe: a ring that races outward from where you click.
   float dM = length(q - mq);
-  float sensor = stroke(dM - 0.16, px * 1.2) * step(0.35, fract(atan(q.y - mq.y, q.x - mq.x) * 6.0 / PI - u_time * 0.4));
   float probe = u_pulse * stroke(dM - (1.0 - u_pulse) * 2.8, px * 2.5);
 
   /* --------------------------- Firewall curtain (3D) ------------------------ */
@@ -321,7 +325,6 @@ void main() {
   color = mix(color, u_ink, links * 0.17 * fog * lod * pres);
   color = mix(color, u_ink, nodes * (0.5 + 0.5 * near) * fog * lod * pres);
   color = mix(color, u_ink, packets * (0.55 + 0.45 * near) * fog * lod * pres);
-  color = mix(color, u_ink, sensor * 0.55 * fog * pres);
   color = mix(color, u_ink, probe * 0.7 * fog);
   color = mix(color, u_accent, redLinks * 0.9 * fog * hot);
   color = mix(color, u_accent, redNodes * fog * hot);
