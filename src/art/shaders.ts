@@ -863,7 +863,8 @@ void main() {
  * shaft with a helical thread. Moving the cursor across the screen screws the nut along
  * the thread (it turns as it travels, so it stays in the thread), and a click spins it.
  * The metal reflects a procedural studio: hard edged softboxes for crisp highlights, and
- * a rim light that slowly cycles through colors.
+ * a rim light that slowly cycles through colors. The washer sits on the head side of the
+ * nut, rays that graze an edge blend it smoothly, and the thread has a true V profile.
  */
 const CHROME = `
 const float PITCH = 0.06; // Thread pitch: how far the nut travels per full turn.
@@ -893,14 +894,21 @@ float scene(vec3 p) {
   p.xz = rot(0.5 + u_time * 0.12) * p.xz;
   p.xy = rot(0.32) * p.xy;
 
-  // Bolt head (chamfered hex) and shaft with a helical thread.
+  // Bolt head: a chamfered hex with a round bearing face underneath, like a real flange.
   vec3 hp = p - vec3(0.0, 0.78, 0.0);
   float head = chamferedHex(hp, 0.38, 0.13);
+  float bearing = max(length(hp.xz) - 0.36, abs(hp.y + 0.14) - 0.014);
+  head = min(head, bearing);
+
+  // Shaft with a V profile thread (a rounded triangle wave, not a sine), so the crests
+  // read sharp and the roots read deep, the way rolled threads look.
   float theta = atan(p.z, p.x);
-  // The thread runs out just under the head, leaving a smooth neck like a real bolt.
   float threaded = smoothstep(0.52, 0.44, p.y);
-  float thread = 0.012 * sin(p.y * 2.0 * PI / PITCH + theta) * threaded;
-  float shaft = max(length(p.xz) - 0.2 + thread, abs(p.y + 0.18) - 0.85);
+  float f = fract(p.y / PITCH + theta / (2.0 * PI));
+  float vee = abs(f - 0.5) * 2.0;           // 0 at the root, 1 at the crest.
+  vee = smoothstep(0.0, 1.0, vee) * 0.85 + vee * 0.15; // Soften crest and root a touch.
+  float r = 0.2 - 0.024 * (1.0 - vee) * threaded;
+  float shaft = max(length(p.xz) - r, abs(p.y + 0.18) - 0.85);
   // Chamfer the tip with a cone so the end of the bolt reads as machined.
   shaft = max(shaft, (length(p.xz) - (p.y + 1.03) * 1.2 - 0.13) * 0.7);
   float bolt = min(head, shaft);
@@ -909,16 +917,33 @@ float scene(vec3 p) {
   float y = nutY();
   vec3 np = p - vec3(0.0, y, 0.0);
   np.xz = rot(y * 2.0 * PI / PITCH + u_pulse * 6.0) * np.xz;
-  float nut = max(chamferedHex(np, 0.34, 0.15), -(length(np.xz) - 0.215));
-  // A flat washer riding just under the nut.
-  vec3 wp = p - vec3(0.0, y - 0.175, 0.0);
-  float washer = max(abs(length(wp.xz) - 0.3) - 0.085, abs(wp.y) - 0.018);
+  float nut = max(chamferedHex(np, 0.34, 0.15), -(length(np.xz) - 0.205));
+  // A flat washer on the head side of the nut, where it belongs: it goes on the bolt
+  // first, then the nut clamps it. Its edges are rounded like a stamped washer.
+  vec3 wp = p - vec3(0.0, y + 0.172, 0.0);
+  vec2 wq = vec2(abs(length(wp.xz) - 0.3) - 0.085, abs(wp.y) - 0.02);
+  float washer = min(max(wq.x, wq.y), 0.0) + length(max(wq + 0.008, 0.0)) - 0.008;
   return min(min(bolt, nut), washer);
 }
 
-vec3 normalAt(vec3 p) {
-  vec2 e = vec2(0.0008, -0.0008);
+vec3 normalAt(vec3 p, float t) {
+  // The sample offset grows with distance so the normal is averaged over about a pixel.
+  // Too small an offset picks up the thread's tiny kinks and sparkles at the edges.
+  vec2 e = vec2(1.0, -1.0) * max(0.0012, t * 0.00045);
   return normalize(e.xyy * scene(p + e.xyy) + e.yyx * scene(p + e.yyx) + e.yxy * scene(p + e.yxy) + e.xxx * scene(p + e.xxx));
+}
+
+// Cheap ambient occlusion: a few samples along the normal darken thread roots and the
+// seams where the nut, washer and head meet the shaft.
+float occlusion(vec3 p, vec3 n) {
+  float o = 0.0;
+  float w = 1.0;
+  for (int i = 1; i <= 4; i++) {
+    float h = 0.025 * float(i);
+    o += w * (h - scene(p + n * h));
+    w *= 0.6;
+  }
+  return clamp(1.0 - o * 5.0, 0.0, 1.0);
 }
 
 // The rim light's color drifts slowly around the color wheel.
@@ -950,31 +975,47 @@ void main() {
   vec2 uv = toUv(gl_FragCoord.xy) - focus();
   vec3 ro = vec3(0.0, 0.1, -5.4);
   vec3 rd = normalize(vec3(uv, 1.75));
+  // Angular size of one pixel, used to soften silhouettes instead of leaving stair steps.
+  float pixel = 1.6 / (u_res.y * 1.75);
 
   float dist = 0.0;
   float hit = 0.0;
-  for (int i = 0; i < 110; i++) {
+  // While marching, remember where the ray came closest to the metal (relative to the
+  // pixel's footprint). Rays that just miss still give partial coverage at the edge.
+  float bestRatio = 1e3;
+  float bestDist = 0.0;
+  for (int i = 0; i < 160; i++) {
     float d = scene(ro + rd * dist);
-    if (d < 0.0007) { hit = 1.0; break; }
-    dist += d * 0.8; // Shorter steps: the thread makes the distance field inexact.
+    float ratio = d / (pixel * dist);
+    if (ratio < bestRatio) { bestRatio = ratio; bestDist = dist; }
+    if (d < 0.0005 * (1.0 + dist)) { hit = 1.0; break; }
+    dist += d * 0.75; // Shorter steps: the thread makes the distance field inexact.
     if (dist > 8.0) break;
   }
+  if (hit < 0.5) dist = bestDist;
+  // Coverage fades from solid at the surface to nothing one pixel away from it.
+  float coverage = hit > 0.5 ? 1.0 : 1.0 - smoothstep(0.0, 1.0, bestRatio);
 
   vec3 color = u_bg;
-  if (hit > 0.5) {
+  if (coverage > 0.0) {
     vec3 p = ro + rd * dist;
-    vec3 n = normalAt(p);
-    float fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 4.0);
+    vec3 n = normalAt(p, dist);
+    // Pow 4 fresnel at razor grazing angles flickers pixel to pixel. Easing n.v a little
+    // keeps the rim bright but smooth.
+    float nv = clamp(dot(n, -rd), 0.0, 1.0);
+    float fresnel = pow(1.0 - nv, 4.0) * 0.85;
     vec3 r = reflect(rd, n);
     // Near-field trick: a flat mirror face reflecting lights at infinity shows one flat
     // color. Offsetting the lookup by the surface position makes the studio lights behave
     // as if they were close, so each face picks up a gradient like a real product shot.
     vec3 lookup = normalize(r + p * 0.42);
-    color = environment(lookup) * (0.62 + 0.38 * fresnel);
+    vec3 metal = environment(lookup) * (0.62 + 0.38 * fresnel);
     // The colored rim light catches only grazing edges facing it, like a real kicker light.
     float kicker = smoothstep(0.45, 0.95, lookup.x) * fresnel;
-    color += rimColor() * kicker * 1.4;
-    color += rimColor() * u_pulse * 0.25 * fresnel; // Clicks flash the edges.
+    metal += rimColor() * kicker * 1.4;
+    metal += rimColor() * u_pulse * 0.25 * fresnel; // Clicks flash the edges.
+    metal *= 0.35 + 0.65 * occlusion(p, n);
+    color = mix(u_bg, metal, coverage);
   }
   outColor = vec4(mix(u_bg, color, pres), 1.0);
 }`;

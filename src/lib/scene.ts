@@ -12,7 +12,7 @@ export const SCENES = [
   { id: "breach", name: "Breach", blurb: "A quiet network. Every few seconds an attack lands, spreads, and gets contained." },
   { id: "glyph", name: "Glyph", blurb: "A spinning donut drawn in text characters, in the spirit of donut.c." },
   { id: "drivetrain", name: "Drivetrain", blurb: "A V-twin engine cutaway in blueprint. Move fast or scroll to rev it." },
-  { id: "chrome", name: "Chrome", blurb: "A machined chrome bolt and nut. Sweep across to screw the nut along the thread." },
+  { id: "chrome", name: "Chrome", blurb: "A machined chrome bolt, washer and nut. Sweep across to screw the nut along the thread." },
 ] as const;
 
 export type SceneId = (typeof SCENES)[number]["id"];
