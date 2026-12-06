@@ -435,6 +435,16 @@
   }
 }
 
+/* Signal Hunt's attack paths: the dashes march along the route the attacker took. */
+@keyframes sh-flow {
+  to {
+    stroke-dashoffset: -18;
+  }
+}
+.sh-flow {
+  animation: sh-flow 0.8s linear infinite;
+}
+
 /* Blinking terminal cursor. steps(1) makes it snap on and off instead of fading. */
 @keyframes blink {
   50% {

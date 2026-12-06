@@ -14,21 +14,32 @@
  *   4. With enough evidence the player can contain it: big points, more if it is early.
  *   5. If the last stage (the impact) is ever logged, the attack succeeded: a breach.
  *
- * Complexity: each frame is O(active incidents + lines emitted), and the feed never
- * holds more than 18 lines, so every operation here is effectively constant time.
+ * Responding: once there is enough evidence the player picks one of four responses.
+ * Only some responses stop a given attack (you cannot block the IP of an insider). A
+ * wrong pick costs points and time: the attacker's next move comes sooner.
+ *
+ * Complexity: each frame is O(active incidents + lines emitted). The live feed holds at
+ * most 18 lines and the searchable history at most 500, so a search is a single O(500)
+ * pass, which is nothing at 60 frames a second (and React only searches when it renders).
  */
 import {
-  MAX_INTEGRITY, NO_MODS, cleanShiftBonus, containPoints, evidenceNeeded, falsePositiveCost, fill, flagPoints,
-  logClock, pickWith, rollContext, shiftConfig, trustLimit, DECOYS, NOISE,
-  type Context, type Mods, type Rng, type ScenarioDef, type ShiftConfig, type UpgradeId,
+  MAX_INTEGRITY, NO_MODS, WRONG_RESPONSE_COST, cleanShiftBonus, containPoints, evidenceNeeded, falsePositiveCost, fill,
+  flagPoints, lineValues, logClock, logDuration, pickWith, rollContext, shiftConfig, trustLimit, DECOYS, NOISE,
+  type Action, type Context, type LogTemplate, type Mods, type Rng, type ScenarioDef, type Severity, type ShiftConfig,
+  type UpgradeId,
 } from "./rules";
 
 /** One log line in the feed. */
 export interface Line {
   id: number;
   clock: string;
+  /** The machine that wrote the line, like web-01. */
+  host: string;
+  /** The process or log channel, like sshd[4120] or Security[4625]. */
+  proc: string;
+  sev: Severity;
+  /** The entity the line is about (an address, a machine, or a user). Pivots search this. */
   src: string;
-  svc: string;
   msg: string;
   /** Id of the incident that wrote it, or -1 for normal traffic. */
   incident: number;
@@ -64,9 +75,13 @@ export interface Incident {
   /** When it was resolved, so the card can linger for a moment. */
   resolvedAt: number;
   intel: boolean;
+  /** Responses already tried that did not work. */
+  tried: Action[];
+  /** When its first line was logged, for mean time to contain. -1 until then. */
+  firstSeen: number;
 }
 
-export type GameEventKind = "hit" | "miss" | "contain" | "breach" | "trust" | "freeze" | "shift" | "over";
+export type GameEventKind = "hit" | "miss" | "wrong" | "contain" | "breach" | "trust" | "freeze" | "shift" | "over";
 
 export interface GameEvent {
   kind: GameEventKind;
@@ -79,7 +94,14 @@ export interface World {
   shift: number;
   cfg: ShiftConfig;
   mods: Mods;
+  /** The live feed: the newest lines, like `tail -f`. */
   lines: Line[];
+  /** Every line of this shift (newest last, capped), for the search bar. */
+  history: Line[];
+  /** Lines logged per 2 second bucket, oldest first, for the dashboard graph. */
+  eps: number[];
+  /** When the current eps bucket started. */
+  epsAt: number;
   incidents: Incident[];
   nextId: number;
   incidentCount: number;
@@ -98,7 +120,12 @@ export interface World {
   breachesThisShift: number;
   shiftOver: boolean;
   gameOver: boolean;
-  stats: { hits: number; falsePositives: number; contained: number; breached: number; bestCombo: number };
+  stats: {
+    hits: number; falsePositives: number; contained: number; breached: number; bestCombo: number;
+    wrongResponses: number;
+    /** Sum of first sighting to containment, in sim seconds. Mean = this / contained. */
+    containTime: number;
+  };
   /** Things that just happened, drained by the component for sounds and the status line. */
   events: GameEvent[];
   /** Bumped whenever something visible changes, so React re-renders only then. */
@@ -111,14 +138,24 @@ export const maxLines = (mods: Mods) => (mods.retention ? 18 : 14);
 /** How long Freeze holds the feed, in seconds. */
 export const FREEZE_SECONDS = 5;
 
+/** Most lines the search history keeps. */
+export const HISTORY_LIMIT = 500;
+
+/** Width of one bar on the events graph, in sim seconds, and how many bars it shows. */
+export const EPS_BUCKET = 2;
+export const EPS_BARS = 30;
+
+/** Mean time to contain in log time ("1m 12s"), or a dash before the first containment. */
+export const meanTimeToContain = (w: World) => (w.stats.contained ? logDuration(w.stats.containTime / w.stats.contained) : "-");
+
 /** A brand new run: shift 1, three integrity, two freezes. */
 export function newWorld(rng: Rng = Math.random): World {
   const w: World = {
-    time: 0, shift: 0, cfg: shiftConfig(1), mods: { ...NO_MODS }, lines: [], incidents: [],
+    time: 0, shift: 0, cfg: shiftConfig(1), mods: { ...NO_MODS }, lines: [], history: [], eps: [], epsAt: 0, incidents: [],
     nextId: 1, incidentCount: 0, spawned: 0, nextSpawnAt: 0, nextLineAt: 0, endAt: null,
     score: 0, combo: 0, integrity: 3, freezes: 2, frozen: 0,
     falsePositivesThisShift: 0, breachesThisShift: 0, shiftOver: false, gameOver: false,
-    stats: { hits: 0, falsePositives: 0, contained: 0, breached: 0, bestCombo: 0 },
+    stats: { hits: 0, falsePositives: 0, contained: 0, breached: 0, bestCombo: 0, wrongResponses: 0, containTime: 0 },
     events: [], version: 0,
   };
   startShift(w, 1, rng);
@@ -134,6 +171,8 @@ export function startShift(w: World, shift: number, rng: Rng = Math.random) {
   w.cfg = shiftConfig(shift, w.mods);
   w.incidents = [];
   w.lines = [];
+  w.history = [];
+  w.eps = [];
   w.spawned = 0;
   w.nextSpawnAt = w.time + 3; // A few seconds of calm traffic to read before the first attack.
   w.nextLineAt = w.time;
@@ -148,6 +187,9 @@ export function startShift(w: World, shift: number, rng: Rng = Math.random) {
     line.clock = logClock(w.time - (6 - i) * 0.8);
     pushLine(w, line);
   }
+  // Start the events graph after the pre-fill, so those backdated lines do not spike it.
+  w.eps = new Array(EPS_BARS).fill(0);
+  w.epsAt = w.time;
   w.version++;
 }
 
@@ -186,6 +228,13 @@ export function step(w: World, dt: number, rng: Rng = Math.random) {
   }
   w.time += dt;
 
+  // Roll the events graph forward one bar every EPS_BUCKET seconds.
+  while (w.time >= w.epsAt + EPS_BUCKET) {
+    w.epsAt += EPS_BUCKET;
+    w.eps.push(0);
+    if (w.eps.length > EPS_BARS) w.eps.shift();
+  }
+
   const active = w.incidents.filter((i) => i.state === "active").length;
   if (w.spawned < w.cfg.incidents && active < w.cfg.concurrent && w.time >= w.nextSpawnAt) {
     spawnIncident(w, rng);
@@ -216,19 +265,25 @@ function nextDueIncident(w: World): Incident | undefined {
 }
 
 /**
- * Starts a new incident. Prefers a scenario that is not already running, so two
- * identical attacks rarely overlap and confuse each other.
+ * Starts a new incident. Prefers a scenario the shift has not shown yet, so every
+ * shift mixes its attacks, and never doubles up one that is already running if it can help it.
  */
 function spawnIncident(w: World, rng: Rng) {
+  // Variety first: an attack not yet seen this shift, then one not running right now,
+  // then anything. O(pool + incidents), both tiny.
   const running = new Set(w.incidents.filter((i) => i.state === "active").map((i) => i.scenario.id));
-  const fresh = w.cfg.pool.filter((s) => !running.has(s.id));
-  const scenario = pickWith(rng, fresh.length ? fresh : w.cfg.pool);
+  const seen = new Set(w.incidents.map((i) => i.scenario.id));
+  const unseen = w.cfg.pool.filter((s) => !seen.has(s.id));
+  const idle = w.cfg.pool.filter((s) => !running.has(s.id));
+  const scenario = pickWith(rng, unseen.length ? unseen : idle.length ? idle : w.cfg.pool);
+  // A context of its own, with the scenario's fixed values (bastion-01, root) on top.
+  const ctx: Context = { ...rollContext(rng), ...scenario.fixed };
   w.spawned++;
   w.incidents.push({
     id: w.nextId++,
     number: ++w.incidentCount,
     scenario,
-    ctx: rollContext(rng),
+    ctx,
     stage: 0,
     repeatLeft: scenario.stages[0]!.repeat ?? 1,
     started: 0,
@@ -237,6 +292,8 @@ function spawnIncident(w: World, rng: Rng) {
     state: "active",
     resolvedAt: 0,
     intel: w.mods.intel && scenario.source === "ip" && rng() < 0.75,
+    tried: [],
+    firstSeen: -1,
   });
 }
 
@@ -252,7 +309,10 @@ function spawnIncident(w: World, rng: Rng) {
 function incidentLine(w: World, inc: Incident, rng: Rng): Line {
   const def = inc.scenario.stages[inc.stage]!;
   const impact = inc.stage === inc.scenario.stages.length - 1;
-  const line = makeLine(w, inc.ctx[inc.scenario.source], def.svc, fill(def.msg, inc.ctx, rng), inc.id, inc.stage, impact, null, inc.intel);
+  // Fresh texture (port, pid) for every line, but the same attacker, host, and user.
+  const ctx = { ...inc.ctx, ...lineValues(rng) };
+  const line = makeLine(w, def, ctx, inc.ctx[inc.scenario.source], inc.id, inc.stage, impact, null, inc.intel);
+  if (inc.firstSeen < 0) inc.firstSeen = w.time;
   if (inc.repeatLeft === (def.repeat ?? 1)) inc.started++;
   inc.repeatLeft--;
   if (inc.repeatLeft > 0) {
@@ -274,21 +334,32 @@ function backgroundLine(w: World, rng: Rng): Line {
   const ctx = rollContext(rng);
   if (rng() < w.cfg.decoyChance) {
     const d = pickWith(rng, DECOYS);
-    return makeLine(w, fill(d.src, ctx, rng), d.svc, fill(d.msg, ctx, rng), -1, -1, false, d.why, false);
+    return makeLine(w, d, ctx, fill(d.src, ctx), -1, -1, false, d.why, false);
   }
   const n = pickWith(rng, NOISE);
-  return makeLine(w, fill(n.src, ctx, rng), n.svc, fill(n.msg, ctx, rng), -1, -1, false, null, false);
+  return makeLine(w, n, ctx, fill(n.src, ctx), -1, -1, false, null, false);
 }
 
-function makeLine(w: World, src: string, svc: string, msg: string, incident: number, stage: number, impact: boolean, decoyWhy: string | null, intel: boolean): Line {
-  return { id: w.nextId++, clock: logClock(w.time), src, svc, msg, incident, stage, impact, decoyWhy, intel, mark: null };
+/** Builds a line from a template. Every field is filled from the same context, so they agree. */
+function makeLine(w: World, t: LogTemplate, ctx: Context, src: string, incident: number, stage: number, impact: boolean, decoyWhy: string | null, intel: boolean): Line {
+  return {
+    id: w.nextId++, clock: logClock(w.time), host: fill(t.host, ctx), proc: fill(t.proc, ctx), sev: t.sev, src,
+    msg: fill(t.msg, ctx), incident, stage, impact, decoyWhy, intel, mark: null,
+  };
 }
 
-/** Adds a line at the bottom and drops the oldest off the top (like `tail -f`). */
+/**
+ * Adds a line at the bottom of the live feed and drops the oldest off the top (like
+ * `tail -f`). The line is also kept in the shift's history so search can still find it.
+ */
 function pushLine(w: World, line: Line) {
   w.lines.push(line);
-  // shift() is O(n), but n is at most 18, so this is cheaper than a ring buffer's bookkeeping.
+  w.history.push(line);
+  // shift() is O(n), but n is at most 18 here, so it beats a ring buffer's bookkeeping.
   while (w.lines.length > maxLines(w.mods)) w.lines.shift();
+  // History trims in one splice once it overflows by 50, so the O(n) copy is rare.
+  if (w.history.length > HISTORY_LIMIT + 50) w.history.splice(0, w.history.length - HISTORY_LIMIT);
+  if (w.eps.length) w.eps[w.eps.length - 1]!++;
   w.version++;
 }
 
@@ -343,7 +414,8 @@ export const canContain = (w: World, inc: Incident) => inc.state === "active" &&
  */
 export function flagLine(w: World, lineId: number) {
   if (w.gameOver || w.shiftOver) return;
-  const line = w.lines.find((l) => l.id === lineId);
+  // Search results can be flagged too, so look in the whole history, newest first.
+  const line = findLine(w, lineId);
   if (!line || line.mark) return;
 
   if (line.incident >= 0) {
@@ -358,7 +430,7 @@ export function flagLine(w: World, lineId: number) {
       const fresh = !inc.flagged[line.stage];
       inc.flagged[line.stage] = true;
       const label = inc.scenario.stages[line.stage]!.label;
-      const ready = canContain(w, inc) ? " Ready to contain." : "";
+      const ready = canContain(w, inc) ? " Ready to respond." : "";
       w.events.push({ kind: "hit", text: `+${gained} ${fresh ? `Evidence: ${label} (incident #${inc.number}).` : "Good catch."}${ready}` });
     }
   } else {
@@ -379,20 +451,42 @@ export function flagLine(w: World, lineId: number) {
   w.version++;
 }
 
+/** Finds a line by id, searching from the newest (the likeliest to be clicked). */
+function findLine(w: World, id: number): Line | undefined {
+  for (let i = w.history.length - 1; i >= 0; i--) if (w.history[i]!.id === id) return w.history[i];
+  return undefined;
+}
+
 /**
- * The player contains an incident (blocks the IP, isolates the host, or disables the
- * account). Only allowed with enough evidence. Earlier containment scores more.
+ * The player responds to an incident. Needs enough evidence first.
+ *
+ * Pseudocode:
+ *   not enough evidence, already tried, or not running? -> ignore
+ *   the response stops this attack -> contained: points (more if early), and the time it
+ *                                     took counts toward mean time to contain
+ *   it does not                    -> points lost, combo reset, and the attacker's next
+ *                                     move arrives within a second
  */
-export function containIncident(w: World, incidentId: number) {
+export function respond(w: World, incidentId: number, action: Action) {
   const inc = w.incidents.find((i) => i.id === incidentId);
-  if (!inc || !canContain(w, inc) || w.gameOver || w.shiftOver) return;
-  inc.state = "contained";
-  inc.resolvedAt = w.time;
-  const stagesLeft = inc.scenario.stages.length - inc.started;
-  const gained = containPoints(stagesLeft, w.shift);
-  w.score += gained;
-  w.stats.contained++;
-  w.events.push({ kind: "contain", text: `+${gained} Contained: ${inc.scenario.name}. ${inc.scenario.defense}` });
+  if (!inc || !canContain(w, inc) || inc.tried.includes(action) || w.gameOver || w.shiftOver) return;
+  if (inc.scenario.stops.includes(action)) {
+    inc.state = "contained";
+    inc.resolvedAt = w.time;
+    const stagesLeft = inc.scenario.stages.length - inc.started;
+    const gained = containPoints(stagesLeft, w.shift);
+    w.score += gained;
+    w.stats.contained++;
+    w.stats.containTime += w.time - Math.max(0, inc.firstSeen);
+    w.events.push({ kind: "contain", text: `+${gained} ${action}: contained ${inc.scenario.name}. ${inc.scenario.defense}` });
+  } else {
+    inc.tried.push(action);
+    w.score = Math.max(0, w.score - WRONG_RESPONSE_COST);
+    w.combo = 0;
+    w.stats.wrongResponses++;
+    inc.due = Math.min(inc.due, w.time + 1);
+    w.events.push({ kind: "wrong", text: `-${WRONG_RESPONSE_COST} ${action} did not stop it. ${inc.scenario.wrongWhy}` });
+  }
   w.version++;
 }
 
