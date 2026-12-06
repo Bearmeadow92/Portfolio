@@ -469,7 +469,8 @@ void main() {
  * and an output sprocket driving a chain. Inside the cutaway, pistons with rings ride on
  * I-beam rods from one shared crank pin, a counterweighted flywheel spins, and each valve
  * opens on its own cam window with its spring squeezing and its rocker arm tipping. On
- * each power stroke the plug sparks and the chamber flashes.
+ * each power stroke the plug sparks, a ragged fireball spreads through the chamber
+ * and cools as it drives the piston down, and a hot puff leaves through the exhaust.
  *
  * Parts are drawn in layers, back to front, and nearer solid parts hide the lines behind
  * them, so covers and pipes read as metal in front of the castings.
@@ -517,7 +518,13 @@ void main() {
   // Layers, back to front. Each nearer layer hides the lines of the ones behind it.
   float back = 0.0;    // Cutaway internals: pistons, valves, springs, flywheel.
   float backHot = 0.0; // Accent internals: rods, pins, the spark.
-  float flame = 0.0;   // Combustion flash, drawn as a soft fill.
+  float flame = 0.0;     // Burning gas in the chamber, drawn as a soft orange fill.
+  float flameCore = 0.0; // The white-hot heart of the fireball, early in the burn.
+  float flameEdge = 0.0; // The bright leading edge of the flame front as it spreads.
+  float bloom = 0.0;     // Glow that bleeds out around the head at ignition.
+  float spark = 0.0;
+  float puff[2];         // Hot exhaust leaving each head when its valve opens.
+  float puffTravel[2];
   float body = 0.0;    // Castings: crankcase, barrels, fins, heads, rocker covers.
   float mid = 0.0;     // Pushrod tubes and intake manifolds, in front of the castings.
   float front = 0.0;   // Covers, exhaust, sprocket: nearest the viewer.
@@ -569,7 +576,6 @@ void main() {
     float ph = mod(angle - atan(axis.y, axis.x) + float(i) * 2.0 * PI, 4.0 * PI);
     float exLift = lobe(ph, 0.8 * PI, 2.1 * PI);
     float inLift = lobe(ph, 1.9 * PI, 3.2 * PI);
-    float fire = ph < 1.4 ? exp(-ph * 2.5) : 0.0;
 
     // Barrel: the bore liner (cut away), the jacket, and tapered cooling fins that grow
     // longer toward the hot end, like a real air-cooled barrel.
@@ -619,11 +625,51 @@ void main() {
     backHot = max(backHot, stroke(length(rq) - 0.03, px));
     backHot = max(backHot, stroke(length(uv - wrist) - 0.017, px));
 
-    // Combustion: a spark at the plug tip, then a flash that fills the chamber.
-    float sparkOn = step(mod(ph + 0.15, 4.0 * PI), 0.25);
-    backHot = max(backHot, (1.0 - smoothstep(0.004, 0.012, length(c - vec2(-inward * 0.045, 0.4)))) * sparkOn);
-    float chamber = roundBox(c - vec2(0.0, 0.5 * (crown + 0.405)), vec2(0.06, max(0.5 * (0.405 - crown), 0.001)), 0.003);
-    flame = max(flame, solid(chamber, px) * fire);
+    // Combustion, in three beats:
+    //  1. Spark: the plug tip crackles with jittering arcs just before top dead center.
+    //  2. Flame front: a ragged fireball grows out from the plug and fills the chamber,
+    //     white hot at the core with a bright orange leading edge.
+    //  3. Power: the gas cools and dims as it expands and drives the piston down.
+    vec2 sp = vec2(-inward * 0.026, 0.43);
+    vec2 sq = c - sp;
+    float sd = length(sq);
+    float sparkOn = step(mod(ph + 0.2, 4.0 * PI), 0.3);
+    if (sparkOn > 0.0 && sd < 0.03) {
+      float flick = floor(u_time * 30.0);
+      for (int a = 0; a < 3; a++) {
+        float ra = hash(vec2(flick, float(a + i * 3))) * 2.0 * PI;
+        float rl = 0.012 + 0.012 * hash(vec2(float(a), flick));
+        vec2 mid = sp + vec2(cos(ra + 0.5), sin(ra + 0.5)) * rl * 0.5;
+        float arc = min(sdSegment(c, sp, mid), sdSegment(c, mid, sp + vec2(cos(ra), sin(ra)) * rl));
+        spark = max(spark, stroke(arc, px));
+      }
+      spark = max(spark, 1.0 - smoothstep(0.003, 0.007, sd));
+    }
+    bloom = max(bloom, exp(-sd / 0.012) * sparkOn * 0.6);
+
+    // The chamber: the domed pocket cast into the head (a hemi head), plus whatever
+    // space the piston has opened up in the bore below it.
+    vec2 dq = (c - vec2(0.0, 0.405)) / vec2(0.06, 0.034);
+    float dome = max((length(dq) - 1.0) * 0.034, 0.405 - c.y);
+    back = max(back, stroke(dome, px) * step(0.405, c.y));
+    float chamber = min(dome, roundBox(c - vec2(0.0, 0.5 * (crown + 0.408)), vec2(0.06, max(0.5 * (0.408 - crown), 0.001)), 0.003));
+    float chamberIn = solid(chamber, px);
+    float burning = step(ph, 1.8);
+    float sa = atan(sq.y, sq.x);
+    float wobble = 1.0 + 0.16 * sin(sa * 7.0 + ph * 9.0 + float(i)) + 0.09 * sin(sa * 13.0 - ph * 17.0);
+    float R = smoothstep(0.0, 0.45, ph) * 0.15 * wobble * burning;
+    float ball = solid(sd - R, px) * chamberIn;
+    float burn = exp(-ph * 1.0);
+    // Flicker: turbulent bands drifting through the burning gas.
+    float turb = 0.82 + 0.18 * sin(c.x * 140.0 + c.y * 90.0 - ph * 30.0) * sin(c.y * 120.0 + ph * 22.0);
+    flame = max(flame, ball * burn * turb);
+    flameCore = max(flameCore, ball * exp(-sd / max(R * 0.6, 0.004)) * exp(-ph * 2.4));
+    flameEdge = max(flameEdge, stroke(sd - R, px * 2.4) * chamberIn * (1.0 - smoothstep(0.3, 0.55, ph)) * burning);
+    bloom = max(bloom, exp(-sd / 0.08) * exp(-ph * 3.0) * burning);
+
+    // Exhaust: when the exhaust valve opens, a hot puff leaves through the header.
+    puff[i] = smoothstep(0.8 * PI, 0.88 * PI, ph) * (1.0 - smoothstep(0.9 * PI, 1.55 * PI, ph));
+    puffTravel[i] = clamp((ph - 0.8 * PI) / (0.75 * PI), 0.0, 1.0);
 
     // Valves: intake on the inboard side, exhaust outboard. Each has a mushroom head,
     // a stem, a coil spring that squeezes as it opens, and a rocker arm on a pivot.
@@ -764,6 +810,15 @@ void main() {
     front = max(front, stroke(sdSegment(uv, vec2(bx - 0.01, by - 0.04), vec2(bx + 0.01, by + 0.04)), px) * 0.6);
   }
   occFront = max(max(solid(dCam, px), solid(dAir, px)), max(max(occSpr, solid(dPipe, px)), solid(dMuffler, px)));
+  float exhaust = 0.0;
+  float inPipe = solid(dPipe, px) * (1.0 - solid(dMuffler, px));
+  for (int i = 0; i < 2; i++) {
+    vec2 bend = i == 0 ? vec2(-0.315, -0.2) : vec2(0.46, -0.1);
+    vec2 elbow = i == 0 ? f1 : r1;
+    vec2 at = puffTravel[i] < 0.3 ? mix(portEx[i], elbow, puffTravel[i] / 0.3) : mix(elbow, bend, (puffTravel[i] - 0.3) / 0.7);
+    vec2 e = uv - at;
+    exhaust = max(exhaust, exp(-dot(e, e) / 0.0025) * puff[i] * inPipe);
+  }
   frontHot *= 1.0 - max(solid(dPipe, px), solid(dMuffler, px));
 
   // Dashed center lines through the crank, like a technical drawing.
@@ -780,12 +835,20 @@ void main() {
   color = mix(color, u_ink, blur * 0.06 * showBack * pres);
   color = mix(color, u_ink, centers * dash * 0.3 * showBack * pres);
   color = mix(color, u_ink, back * 0.55 * showBack * pres);
-  color = mix(color, u_accent, flame * 0.35 * showBack * min(1.0, pres * 1.3));
-  color = mix(color, u_accent, backHot * showBack * min(1.0, pres * 1.3));
+  float hotPres = min(1.0, pres * 1.3);
+  // Additive glow so the burn reads as light, not paint.
+  color += u_accent * bloom * 0.35 * (1.0 - occFront) * hotPres;
+  color = mix(color, u_accent, min(1.0, flame * 0.9) * showBack * hotPres);
+  vec3 whiteHot = mix(u_accent, vec3(1.0, 0.96, 0.82), 0.75);
+  color = mix(color, whiteHot, flameCore * showBack * hotPres);
+  color = mix(color, u_accent, flameEdge * showBack * hotPres);
+  color = mix(color, u_accent, backHot * showBack * hotPres);
+  color = mix(color, u_ink, spark * showBack * hotPres);
   color = mix(color, u_ink, body * 0.85 * showBack * pres);
   color = mix(color, u_ink, mid * 0.85 * showMid * pres);
   color = mix(color, u_ink, front * 0.95 * pres);
-  color = mix(color, u_accent, frontHot * 0.9 * min(1.0, pres * 1.3));
+  color = mix(color, u_accent, frontHot * 0.9 * hotPres);
+  color = mix(color, u_accent, exhaust * 0.55 * hotPres);
   outColor = vec4(color, 1.0);
 }`;
 
