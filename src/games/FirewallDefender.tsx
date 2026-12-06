@@ -39,6 +39,8 @@ const BRANCHES = ["Hardening", "Tooling", "Response"] as const;
 export default function FirewallDefender() {
   const { canvasRef, ctxRef, paletteRef } = useGameCanvas(W, H);
   const [phase, setPhase] = useState<Phase>("menu");
+  // Saved research comes from localStorage, which anyone can edit in DevTools, so it is
+  // cleaned by sanitizeLab before the game trusts it.
   const [rawLab, setLab] = useLocalStorage<Lab>("ngt:fd:research", { points: 0, owned: [] });
   const lab = sanitizeLab(rawLab);
   const [result, setResult] = useState<RunResult | null>(null);
@@ -46,6 +48,7 @@ export default function FirewallDefender() {
   const [stage, setStage] = useState<World["stage"]>("build");
   const { best, submit } = useHighScore("firewall");
 
+  // Refs, not state: these change every frame, and changing a ref does not re-render.
   const world = useRef<World>(newWorld(modifiers(lab.owned)));
   const background = useRef<HTMLCanvasElement | null>(null);
   const clock = useRef(0);
@@ -76,6 +79,7 @@ export default function FirewallDefender() {
   const finish = () => {
     const w = world.current;
     const earned = researchEarned(w.stats.wavesCleared, w.stats.bossesKilled);
+    // Points are capped so a stored value can never grow without limit.
     setLab({ points: Math.min(999, lab.points + earned), owned: lab.owned });
     setResult({ score: w.score, wave: w.wave, stats: { ...w.stats }, earned, record: submit(w.score) });
     setPhase("over");
@@ -87,6 +91,8 @@ export default function FirewallDefender() {
     if (!p) return;
     clock.current += dt;
     const out = step(world.current, dt, p);
+    // Copy the stage into React state only when it changes (a few times per game), so the
+    // touch "Launch wave" button appears without re-rendering every frame.
     if (world.current.stage !== stage) setStage(world.current.stage);
     render();
     if (out.gameOver) finish();
@@ -98,11 +104,13 @@ export default function FirewallDefender() {
 
   const selectTower = (kind: TowerKind) => {
     const w = world.current;
+    // Picking the tower that is already armed disarms it, like a toggle.
     w.targeting = w.targeting?.kind === "tower" && w.targeting.tower === kind ? null : { kind: "tower", tower: kind };
     sfx.click();
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    // The canvas is scaled by CSS, so convert screen pixels into game coordinates.
     const pt = toLocal(e.currentTarget, e, W, H);
     world.current.mouse = { x: pt.x, y: pt.y, inside: true };
   };
@@ -151,6 +159,7 @@ export default function FirewallDefender() {
   // Escape is left alone because it closes the game window.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Never steal keys while someone is typing in a text field.
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const key = e.key.toUpperCase();
       if (key === "P") {

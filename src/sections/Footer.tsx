@@ -1,5 +1,9 @@
 /**
- * @file Page footer.
+ * @file Page footer: copyright, the AI disclosure line, and the name of the current scene.
+ *
+ * The disclosure text lives in data/profile.ts (builtWith), so the footer, the About
+ * section, and the terminal's `credits` command always say the same thing.
+ * The tooltip on the last line is a hint for a hidden easter egg (see useKonami).
  */
 import { profile } from "../data/profile";
 import { sceneName, useScene } from "../lib/scene";
