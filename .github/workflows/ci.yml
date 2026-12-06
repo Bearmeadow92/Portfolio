@@ -1,3 +1,12 @@
+# Continuous integration (CI): GitHub runs this on every push to main and on every pull
+# request, so a broken change is caught before it reaches the live site.
+#
+# What it does, step by step:
+#   1. Check out the code onto a fresh Ubuntu machine.
+#   2. Install Node 22 (the same version Netlify uses, see netlify.toml).
+#   3. Install the exact dependency versions from package-lock.json (`npm ci`).
+#   4. Type check, run the unit tests, then do a full production build.
+# If any step fails, the whole run fails and the pull request shows a red X.
 name: CI
 
 on:
@@ -9,15 +18,22 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # Step 1: get the repository's files onto the build machine.
       - uses: actions/checkout@v4
+      # Step 2: install Node, and cache downloaded npm packages between runs for speed.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      # Step 3: `npm ci` installs exactly what the lockfile says, never newer versions,
+      # so CI tests the same code a teammate would get.
       - run: npm ci
+      # Step 4a: TypeScript checks every type without producing output files.
       - name: Type check
         run: npm run typecheck
+      # Step 4b: Vitest runs the pure logic tests (*.test.ts).
       - name: Unit tests
         run: npm test
+      # Step 4c: the real production build, so a build error can never reach Netlify.
       - name: Production build
         run: npm run build

@@ -1,2 +1,5 @@
+# Instructions for search engine crawlers. Files in public/ are copied to the site root
+# as-is, so this is served at /robots.txt.
+# "*" means every crawler, and "Allow: /" means the whole site may be indexed.
 User-agent: *
 Allow: /

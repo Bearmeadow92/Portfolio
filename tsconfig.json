@@ -1,20 +1,41 @@
+// TypeScript settings. TypeScript only CHECKS the code here ("noEmit"); Vite does the
+// actual compiling. This file allows comments because tsconfig is read as JSONC.
 {
   "compilerOptions": {
+    // Language level of the output: modern JavaScript that every current browser runs.
     "target": "ES2022",
+    // Which built-in type definitions exist: the JavaScript standard library plus the
+    // browser DOM (document, window, canvas, and so on).
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // Use native import/export, and resolve imports the same way the bundler (Vite) does.
     "module": "ESNext",
     "moduleResolution": "bundler",
+    // Compile JSX with React's automatic runtime, so files never need `import React`.
     "jsx": "react-jsx",
+
+    // ---- Strictness: catch bugs at compile time instead of in a visitor's browser ----
+    // All strict checks, including "null is not an object" style errors.
     "strict": true,
+    // Fail on variables and parameters that are declared but never used.
     "noUnusedLocals": true,
     "noUnusedParameters": true,
+    // A switch case that forgets `break` and falls into the next one is an error.
     "noFallthroughCasesInSwitch": true,
+    // array[i] has type `T | undefined`, because i might be out of range. This is why
+    // the code often writes `array[i]!` after it has proven the index is valid.
     "noUncheckedIndexedAccess": true,
+
+    // ---- Build plumbing ----
+    // Do not type check the dependencies' own .d.ts files (faster, and not our code).
     "skipLibCheck": true,
+    // Every file must make sense on its own, which is what fast per-file compilers need.
     "isolatedModules": true,
+    // Check only; never write .js files.
     "noEmit": true,
     "resolveJsonModule": true,
+    // Types for Vite extras such as `import.meta.env`.
     "types": ["vite/client"]
   },
+  // Only the app source is checked. Config files at the root are checked by Vite.
   "include": ["src"]
 }
