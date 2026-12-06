@@ -18,6 +18,7 @@ type Loader = () => Promise<{ default: ComponentType }>;
 /** One import per game or app. Vite turns each into its own chunk, downloaded only when needed. */
 const loaders: Record<string, Loader> = {
   firewall: () => import("../games/FirewallDefender"),
+  signalhunt: () => import("../games/SignalHunt"),
   bytebreaker: () => import("../games/ByteBreaker"),
   memory: () => import("../games/CipherMemory"),
   password: () => import("../apps/PasswordLab"),

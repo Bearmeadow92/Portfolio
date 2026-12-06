@@ -427,6 +427,14 @@
   }
 }
 
+/* A new log line in Signal Hunt slides up into the feed. */
+@keyframes feed-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 /* Blinking terminal cursor. steps(1) makes it snap on and off instead of fading. */
 @keyframes blink {
   50% {
