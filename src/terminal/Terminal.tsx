@@ -3,6 +3,16 @@
  *
  * This component only handles presentation and keyboard input. All command logic
  * lives in the pure `runCommand` function in commands.ts.
+ *
+ * The loop is the classic read, evaluate, print (REPL):
+ * 1. Read: a controlled <input> holds what the user is typing.
+ * 2. Evaluate: on Enter, runCommand(text) returns output lines and maybe an action.
+ * 3. Print: the prompt and its output are appended to `entries` (the scrollback).
+ * Then performAction carries out any side effect, like scrolling or opening a game.
+ *
+ * Is a terminal on a web page a security risk? No. It is not a real shell: it can only
+ * run the fixed set of commands defined in commands.ts, it never calls eval, and output
+ * is rendered as React text (auto-escaped), so typed input can never become HTML or code.
  */
 import { useEffect, useRef, useState } from "react";
 import { MAX_INPUT, complete, runCommand, type Line, type Tone } from "./commands";
@@ -35,9 +45,13 @@ export function Terminal() {
   const [entries, setEntries] = useState<Entry[]>([{ id: 0, lines: WELCOME }]);
   const [input, setInput] = useState("");
   const [history, setHistory] = useState<string[]>([]);
+  // Where the user is while browsing history with the arrow keys. null means "not
+  // browsing", i.e. editing a fresh line.
   const [cursor, setCursor] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Stable, ever increasing keys for scrollback entries. A ref (not state) because
+  // changing it should not cause a re-render.
   const nextId = useRef(1);
 
   // Keep the latest output in view.
@@ -51,6 +65,7 @@ export function Terminal() {
     e.preventDefault();
     const value = input;
     const result = runCommand(value, { history });
+    // Keep the last 50 commands. Blank lines are not saved, like a real shell.
     if (value.trim()) setHistory((h) => [...h.slice(-49), value.trim()]);
     setCursor(null);
     setInput("");
@@ -66,6 +81,8 @@ export function Terminal() {
 
   /** Shell style shortcuts: arrows for history, Tab to complete, Ctrl + L to clear. */
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Up walks backward through history (stopping at the oldest), Down walks forward,
+    // and going past the newest returns to an empty line.
     if (e.key === "ArrowUp" && history.length) {
       e.preventDefault();
       const idx = cursor === null ? history.length - 1 : Math.max(0, cursor - 1);
@@ -83,6 +100,8 @@ export function Terminal() {
       }
     } else if (e.key === "Tab") {
       e.preventDefault();
+      // One match completes the word. Several matches are listed, the way bash does
+      // on a double Tab.
       const options = complete(input);
       if (options.length === 1) setInput(options[0]! + " ");
       else if (options.length > 1) {
@@ -95,11 +114,15 @@ export function Terminal() {
   };
 
   return (
+    // Clicking anywhere in the panel focuses the input, so it feels like one terminal
+    // window rather than a text box inside a box.
     <div className="panel" onClick={() => inputRef.current?.focus()}>
       <div className="label flex items-center justify-between border-b border-border px-4 py-2.5 opacity-70">
         <span>jesse@nextgen: ~</span>
         <span>ngt-sh</span>
       </div>
+      {/* role="log" plus aria-live tells screen readers this region gains new output over
+          time, so they read new lines as they arrive. */}
       <div ref={scrollRef} className="h-[400px] overflow-y-auto p-4 font-mono text-sm leading-relaxed" role="log" aria-live="polite">
         {entries.map((entry) => (
           <div key={entry.id} className="mb-2">

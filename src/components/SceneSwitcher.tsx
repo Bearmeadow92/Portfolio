@@ -1,5 +1,9 @@
 /**
  * @file Controls for choosing the generative backdrop scene.
+ *
+ * Both controls read the current scene from the scene store with `useScene()` (a
+ * useSyncExternalStore hook), so they stay in sync with each other and with the
+ * terminal's `scene` command without any props being passed around.
  */
 import { SCENES, applyScene, cycleScene, sceneName, useScene } from "../lib/scene";
 import { pulse } from "../art/Backdrop";
@@ -11,6 +15,7 @@ export function SceneButton() {
   return (
     <button
       onClick={() => {
+        // Step forward one scene (wrapping around), then flash the backdrop as feedback.
         cycleScene(1);
         pulse();
       }}
@@ -32,6 +37,8 @@ export function SceneButton() {
 export function SceneTabs() {
   const scene = useScene();
   return (
+    // ARIA tab pattern: role="tablist" on the row and role="tab" plus aria-selected on each
+    // button tells screen readers these are mutually exclusive choices.
     <div role="tablist" aria-label="Background scene" className="flex flex-wrap gap-x-5 gap-y-1">
       {SCENES.map((s, i) => (
         <button

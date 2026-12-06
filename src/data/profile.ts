@@ -19,8 +19,8 @@ export const profile = {
   github: "Bearmeadow92",
   links: {
     github: "https://github.com/Bearmeadow92",
-    // TODO: replace with your real LinkedIn profile URL.
-    linkedin: "https://www.linkedin.com/",
+    /** Leave empty to hide the LinkedIn link. Add the full profile URL to show it. */
+    linkedin: "",
     /** Leave empty to hide the email link in the Contact section. */
     email: "jadamsfletcher@gmail.com",
   },

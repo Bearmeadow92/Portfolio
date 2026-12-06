@@ -1,6 +1,11 @@
 /**
  * @file Crypto Kit: hashing plus encoders and decoders.
  * All logic lives in lib/encoding.ts. This file is the UI.
+ *
+ * Two tabs share one input box. "Hash" runs the text through four SHA algorithms using
+ * the browser's built in Web Crypto API (SubtleCrypto), which is asynchronous. "Encode"
+ * runs one reversible codec (Base64, hex, binary, URL, ROT13) synchronously. Nothing
+ * typed here is sent anywhere: all of it runs on the visitor's own device.
  */
 import { useEffect, useState } from "react";
 import { codecs, hash, type Codec, type HashAlgo } from "../lib/encoding";
@@ -20,9 +25,13 @@ export default function CryptoKit() {
   useEffect(() => {
     if (tab !== "hash") return;
     let cancelled = false;
+    // Start all four hashes at once and wait for every one. Promise.all runs them
+    // concurrently, so the total wait is the slowest hash, not the sum of all four.
     Promise.all(ALGOS.map(async (a) => [a, await hash(input, a)] as const)).then((entries) => {
       if (!cancelled) setHashes(Object.fromEntries(entries));
     });
+    // Cleanup runs when the input changes again. If an older, slower hash finishes after
+    // a newer one, the flag stops it from overwriting the fresh result (a race condition).
     return () => {
       cancelled = true;
     };
@@ -33,6 +42,8 @@ export default function CryptoKit() {
   let error = "";
   if (tab === "encode") {
     try {
+      // `codecs` is a lookup table: codecs.base64.encode, codecs.hex.decode, and so on.
+      // Decoding bad input (like invalid Base64) throws, and the message is shown instead.
       output = codecs[codec][mode](input);
     } catch (e) {
       error = e instanceof Error ? e.message : "Could not decode that input.";
@@ -84,6 +95,7 @@ export default function CryptoKit() {
             <div className="mb-2 flex items-center justify-between">
               <span className="font-mono text-xs text-muted">Output</span>
               <div className="flex gap-2">
+                {/* Swap feeds the output back in and flips the direction, a quick round trip check. */}
                 <button className="chip hover:text-text" disabled={!output} onClick={() => { setInput(output); setMode(mode === "encode" ? "decode" : "encode"); }}>
                   ↻ Swap
                 </button>

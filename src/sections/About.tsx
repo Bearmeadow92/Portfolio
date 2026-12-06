@@ -1,5 +1,12 @@
 /**
  * @file About: who Jesse is, in as few words as possible.
+ *
+ * Every word shown here comes from src/data/profile.ts and src/data/timeline.ts. The
+ * component is layout only, so updating the story never means touching JSX.
+ *
+ * Layout: a two column grid on medium screens and up, a narrow column for small labels
+ * ("Path", "Off the clock") and a wide one for content. On phones it collapses to a
+ * single column. Reveal fades each block in as it scrolls into view.
  */
 import { profile } from "../data/profile";
 import { timeline } from "../data/timeline";
@@ -12,6 +19,7 @@ export function About() {
       <SectionHeading index="02" label="About" title="Learning out loud." />
 
       <div className="grid gap-x-4 gap-y-14 md:grid-cols-[10rem_1fr]">
+        {/* Empty spacer in the label column, so the lead paragraph lines up with the content column. */}
         <div className="hidden md:block" aria-hidden />
         <div>
           <Reveal>
@@ -32,6 +40,7 @@ export function About() {
         <p className="label pt-1 opacity-70">Path</p>
         <Reveal>
           <ol className="border-b border-border">
+            {/* Titles are unique, so they work as stable React keys. */}
             {timeline.map((entry) => (
               <li key={entry.title} className="grid grid-cols-[6.5rem_1fr] items-baseline gap-x-6 border-t border-border py-4 sm:grid-cols-[9rem_1fr_1fr]">
                 <span className="label opacity-70">{entry.period}</span>

@@ -1,5 +1,19 @@
 /**
  * @file Contact section with a Netlify Forms powered message form.
+ *
+ * How the form reaches an inbox, step by step:
+ * 1. At deploy time, Netlify scans the static HTML for <form data-netlify="true">. React
+ *    renders this form in the browser, after that scan, so index.html carries a hidden
+ *    copy of the form (the "blueprint") with the same field names for Netlify to find.
+ * 2. When someone submits, `submit` below validates the fields, then POSTs them to "/"
+ *    as URL encoded data, the same format a plain HTML form would send. The extra
+ *    `form-name` field tells Netlify which registered form the data belongs to.
+ * 3. Netlify stores the submission (visible under Forms in the dashboard) and can email
+ *    it on. A 404 response means Netlify has no form named "contact" registered yet,
+ *    which happens if form detection was enabled after the last deploy.
+ *
+ * Spam protection is a honeypot: a field hidden from people with CSS. Bots that
+ * auto-fill every input fill it in, and Netlify silently drops those submissions.
  */
 import { useState } from "react";
 import { profile } from "../data/profile";
@@ -22,6 +36,10 @@ type Errors = Partial<Record<keyof Fields, string>>;
 const EMPTY: Fields = { name: "", email: "", subject: "", message: "" };
 
 /** Client side validation. The server (Netlify) still treats all input as untrusted. */
+// Validation runs in the browser for instant feedback only. It is not a security
+// boundary, since anyone can POST to Netlify directly, skipping this code entirely.
+// The email pattern is deliberately loose (something@something.tld): strict email
+// regexes reject real addresses, and the only true test is whether a reply arrives.
 function validate(f: Fields): Errors {
   const e: Errors = {};
   if (f.name.trim().length < 2) e.name = "Please share your name.";
@@ -37,7 +55,9 @@ function validate(f: Fields): Errors {
 export function Contact() {
   const [fields, setFields] = useState<Fields>(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
+  // Mirrors the honeypot input. A real visitor never sees it, so it stays empty.
   const [botField, setBotField] = useState("");
+  // Drives the UI: the button label while sending, the thank you panel, or the error line.
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
 
   /** Curried change handler: updates one field and clears its error as the user types. */
@@ -48,6 +68,7 @@ export function Contact() {
 
   /** Validates, then posts the form to Netlify as URL encoded data. */
   const submit = async (e: React.FormEvent) => {
+    // Stop the browser's default full page form submission; fetch sends it instead.
     e.preventDefault();
     const found = validate(fields);
     setErrors(found);
@@ -55,11 +76,14 @@ export function Contact() {
 
     setStatus("sending");
     try {
+      // URLSearchParams percent-encodes every value, so characters like & or = in a
+      // message cannot break the request body.
       const res = await fetch("/", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ "form-name": "contact", "bot-field": botField, ...fields }).toString(),
       });
+      // fetch only rejects on network failure, so HTTP errors (404, 500) are checked by hand.
       if (!res.ok) throw new Error(String(res.status));
       setStatus("sent");
       setFields(EMPTY);
@@ -103,12 +127,15 @@ export function Contact() {
                 <span className="label opacity-70">@{profile.github} ↗</span>
               </a>
             </li>
-            <li>
-              <a href={profile.links.linkedin} target="_blank" rel="noreferrer" className="row flex items-baseline justify-between gap-4 px-2 py-5">
-                <span className="font-display text-2xl font-medium tracking-tight">LinkedIn</span>
-                <span className="label opacity-70">Connect ↗</span>
-              </a>
-            </li>
+            {/* Each optional link renders only when it is set in profile.ts. */}
+            {profile.links.linkedin && (
+              <li>
+                <a href={profile.links.linkedin} target="_blank" rel="noreferrer" className="row flex items-baseline justify-between gap-4 px-2 py-5">
+                  <span className="font-display text-2xl font-medium tracking-tight">LinkedIn</span>
+                  <span className="label opacity-70">Connect ↗</span>
+                </a>
+              </li>
+            )}
             {profile.links.email && (
               <li>
                 <a href={`mailto:${profile.links.email}`} className="row flex items-baseline justify-between gap-4 px-2 py-5">
@@ -131,6 +158,7 @@ export function Contact() {
             </div>
           ) : (
             <form name="contact" method="POST" data-netlify="true" netlify-honeypot="bot-field" onSubmit={submit} noValidate className="panel space-y-5 p-6 sm:p-8">
+              {/* Tells Netlify which registered form this is, if the form is ever posted without JavaScript. */}
               <input type="hidden" name="form-name" value="contact" />
               {/* Honeypot: hidden from humans, irresistible to bots. */}
               <p className="hidden">
@@ -161,7 +189,7 @@ export function Contact() {
               </div>
               {status === "error" && (
                 <p className="text-sm text-bad" role="alert">
-                  The message did not go through. Please try again, or reach me on LinkedIn.
+                  The message did not go through. Please try again, or email me directly.
                 </p>
               )}
               <Button type="submit" variant="primary" className="w-full" disabled={status === "sending"}>

@@ -9,8 +9,11 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
 
   const copy = async () => {
     try {
+      // The async Clipboard API only works on secure (HTTPS) pages and can be denied by the
+      // browser, which is why the call is wrapped in try/catch.
       await navigator.clipboard.writeText(text);
       setCopied(true);
+      // Show the confirmation briefly, then return to the normal label.
       setTimeout(() => setCopied(false), 1400);
     } catch {
       /* clipboard blocked, nothing to do */

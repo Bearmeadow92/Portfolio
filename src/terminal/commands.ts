@@ -179,7 +179,9 @@ const commands: Record<string, Command> = {
     run: () => ({
       lines: [
         l(`GitHub    ${profile.links.github}`),
-        l(`LinkedIn  ${profile.links.linkedin}`),
+        // Optional links print only when they are filled in, so no placeholder ever shows.
+        ...(profile.links.linkedin ? [l(`LinkedIn  ${profile.links.linkedin}`)] : []),
+        ...(profile.links.email ? [l(`Email     ${profile.links.email}`)] : []),
         l("Or use the contact form, which I'm scrolling you to now.", "muted"),
       ],
       action: { type: "navigate", target: "contact" },
