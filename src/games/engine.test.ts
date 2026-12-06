@@ -1,5 +1,8 @@
 /**
  * @file Unit tests for the DOM-free parts of engine.ts.
+ *
+ * Only the pure pieces are tested here (array helpers and the particle pool). The parts
+ * that need a real canvas or animation frames are checked by playing the games.
  */
 import { describe, expect, it } from "vitest";
 import { ParticlePool, clamp, swapRemove } from "./engine";
@@ -22,6 +25,7 @@ describe("swapRemove", () => {
 
 describe("ParticlePool", () => {
   it("never exceeds its capacity", () => {
+    // Ask for 25 particles from a pool of 10: the extras must be dropped, never allocated.
     const pool = new ParticlePool(10);
     pool.burst(0, 0, "red", 25);
     expect(pool.count).toBe(10);

@@ -14,13 +14,17 @@ import { useSyncExternalStore } from "react";
  * unrelated components need, such as the scene or the open window. No provider needed.
  */
 export function createStore<T>(initial: T) {
+  // Private to this closure: nothing outside can change `state` except through set().
   let state = initial;
+  // A Set, so adding and removing a listener is O(1) and nobody is subscribed twice.
   const listeners = new Set<() => void>();
   return {
     /** Current value. O(1). */
     get: () => state,
     /** Replaces the value and notifies subscribers, unless nothing changed. O(listeners). */
     set(next: T) {
+      // Pseudocode: if the value is the same, stop (no pointless re-renders);
+      // otherwise store it and call every listener.
       if (Object.is(next, state)) return;
       state = next;
       listeners.forEach((l) => l());

@@ -1,5 +1,9 @@
 /**
  * @file Unit tests for encoding.ts.
+ *
+ * The key property is the round trip: decode(encode(x)) must give back x for every codec,
+ * including emoji and accented text, which is where naive Base64 code breaks. The known
+ * answers (like SHA-256 of "abc") are official published test vectors.
  */
 import { describe, expect, it } from "vitest";
 import { codecs, hash, rot13, type Codec } from "./encoding";

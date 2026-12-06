@@ -11,6 +11,8 @@
  * passwords, repeats, keyboard runs). It is an estimate, not a guarantee.
  */
 
+// The four character sets the generator can draw from. `as const` makes TypeScript
+// treat these as fixed strings, so CharsetKey below is exactly "lower" | "upper" | ...
 export const CHARSETS = {
   lower: "abcdefghijklmnopqrstuvwxyz",
   upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
@@ -42,7 +44,14 @@ export interface PasswordReport {
   feedback: string[];
 }
 
-/** Size of the character pool a password draws from. O(n) single pass. */
+/**
+ * Size of the character pool a password draws from. O(n) single pass.
+ *
+ * Pseudocode:
+ *   for each character: mark which class it belongs to (lower, upper, digit, symbol, other)
+ *   pool = sum of the sizes of every class that appeared at least once
+ * Example: "Hello1" uses lower + upper + digit, so the pool is 26 + 26 + 10 = 62.
+ */
 export function poolSize(pw: string): number {
   let lower = false, upper = false, digit = false, symbol = false, other = false;
   for (const ch of pw) {
@@ -58,7 +67,15 @@ export function poolSize(pw: string): number {
   return (lower ? 26 : 0) + (upper ? 26 : 0) + (digit ? 10 : 0) + (symbol ? 33 : 0) + (other ? 100 : 0);
 }
 
-/** Human readable time to brute force, assuming 10 billion guesses per second (offline GPU attack). */
+/**
+ * Human readable time to brute force, assuming 10 billion guesses per second (offline GPU attack).
+ *
+ * Pseudocode:
+ *   seconds = (2^bits / 2) / guessesPerSecond     (on average, half the keyspace)
+ *   if under a second: "instantly"
+ *   else climb the unit ladder (seconds, minutes, hours, ...) until the number is small,
+ *   then print it, like "3 days" or "12 million years".
+ */
 export function formatCrackTime(entropyBits: number): string {
   const guessesPerSecond = 1e10;
   // Average case is half the keyspace.
@@ -90,6 +107,16 @@ export function formatCrackTime(entropyBits: number): string {
 /**
  * Scores a password and explains how to improve it. O(n) in the password length.
  * Runs entirely in the browser. The password is never stored or sent anywhere.
+ *
+ * Pseudocode:
+ *   if empty: return a "type something" report
+ *   entropy = length * log2(pool size)               (the ideal, fully random estimate)
+ *   apply penalties for what real attackers try first:
+ *     on the common password list  -> cap at 5 bits (it falls in the first guesses)
+ *     three or more repeats ("aaa") -> lose 20%
+ *     keyboard or number runs       -> lose 15%
+ *   add tips for anything missing (length, uppercase, digits, symbols)
+ *   map the final bits to a 0 to 4 score and a label, and estimate the crack time
  */
 export function analyzePassword(pw: string): PasswordReport {
   const feedback: string[] = [];
@@ -97,6 +124,7 @@ export function analyzePassword(pw: string): PasswordReport {
     return { entropy: 0, score: 0, label: "Empty", crackTime: "instantly", feedback: ["Type a password to analyze it. Nothing leaves your browser."] };
   }
 
+  // Starting estimate. Math.max(..., 1) avoids log2(0) = -Infinity for odd inputs.
   let entropy = pw.length * Math.log2(Math.max(poolSize(pw), 1));
 
   if (COMMON.has(pw.toLowerCase())) {
@@ -109,10 +137,12 @@ export function analyzePassword(pw: string): PasswordReport {
     entropy *= 0.8;
     feedback.push("Avoid repeated characters like 'aaa'.");
   }
+  // Ascending runs of letters, digits, and keyboard rows. The `i` flag ignores case.
   if (/(?:abc|bcd|cde|123|234|345|456|567|678|789|qwe|wer|asd)/i.test(pw)) {
     entropy *= 0.85;
     feedback.push("Avoid predictable sequences like '123' or 'qwe'.");
   }
+  // Missing ingredients only add tips. They already lowered the pool size, so no extra penalty.
   if (pw.length < 12) feedback.push("Length is king. Aim for 14 or more characters.");
   if (!/[A-Z]/.test(pw)) feedback.push("Add uppercase letters to widen the character pool.");
   if (!/\d/.test(pw)) feedback.push("Add some digits.");
@@ -151,6 +181,14 @@ function secureRandomInt(max: number): number {
 /**
  * Generates a random password of `length` characters drawn from the chosen sets,
  * guaranteeing at least one character from each set. O(n).
+ *
+ * Pseudocode:
+ *   sets = the chosen sets, or lowercase if none were chosen
+ *   chars = one random character from EACH chosen set      (the guarantee)
+ *   while chars is shorter than length: add a random character from all sets combined
+ *   shuffle chars (Fisher-Yates), so the guaranteed ones are not always at the front
+ *   return the first `length` characters as a string
+ * Every random pick uses secureRandomInt, never Math.random, which is not secure.
  */
 export function generatePassword(length: number, sets: CharsetKey[]): string {
   const active = sets.length ? sets : (["lower"] as CharsetKey[]);

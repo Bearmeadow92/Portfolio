@@ -11,10 +11,23 @@ import { useEffect, useState } from "react";
 import { codecs, hash, type Codec, type HashAlgo } from "../lib/encoding";
 import { CopyButton } from "../components/CopyButton";
 
+// The hash algorithms shown, weakest (SHA-1) to strongest (SHA-512).
 const ALGOS: HashAlgo[] = ["SHA-1", "SHA-256", "SHA-384", "SHA-512"];
 
-/** A pocket CyberChef: hashing via SubtleCrypto plus common encoders and decoders. */
+/**
+ * A pocket CyberChef: hashing via SubtleCrypto plus common encoders and decoders.
+ *
+ * Pseudocode:
+ *   Hash tab:
+ *     whenever the input changes: hash it with all four algorithms at once, and show
+ *     the results, unless a newer input arrived first (then drop these stale results)
+ *   Encode tab:
+ *     output = codecs[chosen codec][encode or decode](input), computed on every render
+ *     if decoding fails: show the error message instead of output
+ *     Swap: move the output into the input and flip encode <-> decode
+ */
 export default function CryptoKit() {
+  // Which tab is open, the shared input text, the latest hash results, and the codec settings.
   const [tab, setTab] = useState<"hash" | "encode">("hash");
   const [input, setInput] = useState("Hello, world!");
   const [hashes, setHashes] = useState<Partial<Record<HashAlgo, string>>>({});

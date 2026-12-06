@@ -24,6 +24,20 @@
   Every scene sets the same variables. Components only ever use these variables, and
   the WebGL backdrop reads --bg, --text and --accent from here too, so CSS is the
   single source of truth for color.
+
+  What each token is for
+    --bg          the page color behind everything (and the shader's background)
+    --surface     panels and inputs that sit on top of the art
+    --surface-2   a second, slightly different surface for nesting or hover
+    --border      1px hairlines and panel edges
+    --text        body text, and the line color the shader draws with
+    --muted       secondary text such as captions and labels
+    --accent      the one bright color: highlights, focus rings, threats in the art
+    --good, --bad, --warn   status colors (passed, failed, caution)
+
+  How switching works: the <html> element carries data-scene="...". Changing that
+  attribute swaps which block below applies, every var(--...) updates at once, and the
+  backdrop reads the new values and crossfades its own colors to match.
 */
 :root,
 [data-scene="breach"] {
@@ -108,7 +122,12 @@
   color: var(--text);
 }
 
-/* 2. Maps the tokens onto Tailwind utilities (bg-accent, text-muted, border-border, ...). */
+/*
+  2. Maps the tokens onto Tailwind utilities (bg-accent, text-muted, border-border, ...).
+  "inline" makes each utility point straight at the variable (var(--accent)) instead of
+  copying today's value, so the utilities follow the scene when it changes.
+  --accent-2 falls back to --text, because only the game stage defines a second accent.
+*/
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -137,7 +156,10 @@
   --radius-3xl: 0px;
 }
 
-/* 3. Base element styles. */
+/*
+  3. Base element styles. These style raw HTML tags (no classes), so every page gets
+  the same type, selection color, focus ring and scrollbars without extra markup.
+*/
 @layer base {
   html {
     scroll-behavior: smooth;
@@ -159,6 +181,7 @@
     background: var(--accent);
     color: var(--bg);
   }
+  /* Keyboard focus ring. :focus-visible skips mouse clicks, so it only shows for keyboard users. */
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
@@ -172,7 +195,11 @@
   }
 }
 
-/* 4. Components. */
+/*
+  4. Components: small reusable classes that the React components put on elements.
+  They live in the components layer, so a Tailwind utility on the same element can
+  still override them.
+*/
 @layer components {
   /* Headline type: tight, precise, and medium weight. Size does the shouting, not weight. */
   .display {
@@ -196,6 +223,13 @@
     Liquid button. On hover, a disc of color grows outward from the exact point where
     the pointer entered (--x and --y are set by the Button component), then the label
     flips to the contrasting color.
+
+    How it works:
+      ::before is a small circle centered on (--x, --y), scaled to 0 (invisible)
+      hover or keyboard focus -> scale it 18x, which covers the whole button
+      overflow: hidden clips the circle to the button's edges
+      isolation + z-index: -1 keep the circle behind the label, not on top of it
+      the label color flips to --bg at the same time, so it stays readable
   */
   .btn {
     position: relative;
@@ -306,6 +340,7 @@
     border-color: var(--text);
   }
 
+  /* Chip: a small outlined tag for skills and filters. As a <button> it brightens on hover. */
   .chip {
     display: inline-flex;
     align-items: center;
@@ -327,6 +362,7 @@
     color: var(--text);
   }
 
+  /* Text inputs and textareas. Focus swaps the outline ring for a brighter border. */
   .input {
     width: 100%;
     background: var(--surface);
@@ -391,6 +427,7 @@
   }
 }
 
+/* Blinking terminal cursor. steps(1) makes it snap on and off instead of fading. */
 @keyframes blink {
   50% {
     opacity: 0;
@@ -408,7 +445,12 @@ dialog::backdrop {
   background: color-mix(in srgb, var(--bg) 86%, transparent);
 }
 
-/* 6. Respect users who prefer less motion. Accessibility is a feature. */
+/*
+  6. Respect users who prefer less motion. Accessibility is a feature.
+  The operating system setting "reduce motion" turns this on. Animations and transitions
+  are shortened to almost nothing (not removed, so code waiting on their end events still
+  runs), reveals start visible, and the ticker becomes a still, wrapped list.
+*/
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

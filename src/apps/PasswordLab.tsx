@@ -17,7 +17,16 @@ const SET_LABELS: Record<CharsetKey, string> = { lower: "a-z", upper: "A-Z", dig
 /** Strength meter color for each score from 0 to 4. */
 const BAR_COLORS = ["bg-bad", "bg-bad", "bg-warn", "bg-good", "bg-accent"];
 
-/** Password strength analyzer and cryptographically secure generator. Nothing leaves the browser. */
+/**
+ * Password strength analyzer and cryptographically secure generator. Nothing leaves the browser.
+ *
+ * Pseudocode:
+ *   on every keystroke: report = analyzePassword(text)   (entropy, score, crack time, tips)
+ *   meter: light up segments 0..score in the score's color
+ *   Show/Hide: switch the input between dots and plain text
+ *   generator: length slider + character set toggles
+ *     Generate -> generatePassword(length, sets), placed into the input (so it is analyzed too)
+ */
 export default function PasswordLab() {
   const [password, setPassword] = useState("");
   // Whether the input shows the password as plain text or as dots.

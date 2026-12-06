@@ -35,6 +35,13 @@ function readBest(id: string): string | null {
   }
 }
 
+/**
+ * One project row. Pseudocode:
+ *   show: number, title, tag (and the best score, for games), blurb, "Open" or "Play"
+ *   pointer enters -> start downloading its code (preload) and nudge the backdrop
+ *   keyboard focus -> preload too
+ *   click          -> open it in the launcher window
+ */
 function Row({ item, number, action }: { item: CatalogItem; number: number; action: string }) {
   const best = item.kind === "game" ? readBest(item.id) : null;
   /** Start downloading the code chunk as soon as the user shows intent, so the click feels instant. */
@@ -69,6 +76,8 @@ function Row({ item, number, action }: { item: CatalogItem; number: number; acti
   );
 }
 
+// Pseudocode: heading "01 Work", then for each group (Tools, then Games) a labeled list of
+// rows. `number` counts across both groups, so rows are numbered 01 to 07 straight through.
 export function Work() {
   // Subscribing re-renders the list when a window closes, so new high scores appear.
   useActiveItem();

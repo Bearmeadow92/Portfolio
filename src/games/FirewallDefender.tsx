@@ -24,8 +24,10 @@ import { H, PLAY_H, RESEARCH, TOWERS, TOWER_ORDER, ABILITY_ORDER, ABILITIES, W, 
 import { buildableNodeAt, clickAt, launchWave, newWorld, placeTower, quarantineAt, sellTowerAt, step, fireAbility, type Stats, type World } from "./firewall/sim";
 import { barHit, drawFrame, paintBackground } from "./firewall/draw";
 
+// Which screen is showing. Only "playing" runs the simulation.
 type Phase = "menu" | "playing" | "paused" | "research" | "over";
 
+// What the game over screen shows about the finished run.
 interface RunResult {
   score: number;
   wave: number;
@@ -36,6 +38,17 @@ interface RunResult {
 
 const BRANCHES = ["Hardening", "Tooling", "Response"] as const;
 
+/**
+ * Pseudocode:
+ *   menu      -> Start run builds a new world with the owned research applied
+ *   playing   -> every frame: step(world, dt), then draw it; integrity at 0 -> finish()
+ *   input     -> HUD bar button? select a tower or fire an ability
+ *                something armed? place the tower, or fire Quarantine at the click
+ *                otherwise: a direct hit on the threat under the cursor
+ *                right click: cancel what is armed, or sell the tower under the cursor
+ *   finish()  -> earn research points, save the high score, show the results
+ *   research  -> spend points on upgrades (saved in this browser), or refund them all
+ */
 export default function FirewallDefender() {
   const { canvasRef, ctxRef, paletteRef } = useGameCanvas(W, H);
   const [phase, setPhase] = useState<Phase>("menu");
@@ -67,6 +80,7 @@ export default function FirewallDefender() {
     render();
   }, [render, phase]);
 
+  // New run: fresh world and map, the background is repainted, straight to playing.
   const start = () => {
     world.current = newWorld(modifiers(lab.owned));
     background.current = null;
@@ -76,6 +90,7 @@ export default function FirewallDefender() {
     sfx.click();
   };
 
+  // End of run: bank research points (capped), check for a record, show the results screen.
   const finish = () => {
     const w = world.current;
     const earned = researchEarned(w.stats.wavesCleared, w.stats.bossesKilled);
@@ -182,6 +197,7 @@ export default function FirewallDefender() {
 
   /* ---------------------------- Research Lab ---------------------------- */
 
+  // Buy one upgrade if its prerequisite is owned and there are enough points.
   const buy = (id: ResearchId) => {
     if (!canResearch(id, lab.owned, lab.points)) return;
     const def = RESEARCH.find((r) => r.id === id)!;
@@ -189,6 +205,7 @@ export default function FirewallDefender() {
     sfx.power();
   };
 
+  // Refund every upgrade at full cost, so players can try a different build.
   const respec = () => {
     const refund = lab.owned.reduce((sum, id) => sum + RESEARCH.find((r) => r.id === id)!.cost, 0);
     setLab({ points: lab.points + refund, owned: [] });

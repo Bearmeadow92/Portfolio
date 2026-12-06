@@ -15,6 +15,11 @@ const WEB_APIS = [
   "Typed Arrays", "localStorage", "matchMedia",
 ];
 
+// Pseudocode:
+//   heading "03 Skills"
+//   for each category (Frontend, Languages, Security, Tools): a column listing every
+//     skill in it with its one line note
+//   a scrolling ticker of the browser APIs the site uses
 export function Skills() {
   return (
     <section id="skills" className="scroll-mt-20 py-28">

@@ -11,6 +11,14 @@
  *   - Sandbox and honeypot checks: O(e * k).
  *   - Firewall targeting: O(e) per firewall shot, and shots are about once a second.
  *   - Removal is O(1) per entity via swap-remove.
+ *
+ * Life of one threat, start to finish:
+ *   1. spawn: placed on a gate, heading along a link toward the core.
+ *   2. step: moves along its link each frame; at each node, nextHop picks the next link.
+ *   3. Towers slow it (sandbox), mark it (scanner), lure it (honeypot), or shoot it (firewall).
+ *   4. The player can click it (clickAt -> damage) or hit it with an ability.
+ *   5. It ends one of two ways: kill (hit points gone: credits, score, effects) or
+ *      arrive (it reached the core: a breach that costs integrity).
  */
 import { sfx } from "../../lib/sound";
 import { ParticlePool, swapRemove, type Palette, type Popup } from "../engine";
@@ -59,6 +67,7 @@ export interface Enemy {
   hitFlash: number;
 }
 
+// A placed defense. Its stats are copied from TOWERS at build time, with research applied.
 export interface Tower {
   kind: TowerKind;
   node: number;
@@ -75,6 +84,7 @@ export interface Tower {
   flash: number;
 }
 
+// Short-lived visuals the renderer draws: shot lines, expanding rings, intel cards.
 export interface Beam {
   x1: number;
   y1: number;
@@ -99,6 +109,7 @@ export interface Toast {
   life: number;
 }
 
+// Run statistics, shown on the game over screen.
 export interface Stats {
   neutralized: number;
   served: number;
@@ -108,6 +119,7 @@ export interface Stats {
   wavesCleared: number;
 }
 
+// What the next click on the map will do: place a tower, aim Quarantine, or (null) attack.
 export type Targeting = { kind: "tower"; tower: TowerKind } | { kind: "quarantine" } | null;
 
 /**
@@ -154,6 +166,7 @@ export interface World {
 /*                                   Setup                                    */
 /* -------------------------------------------------------------------------- */
 
+// A fresh run: a new random map, the research bonuses applied, wave 0 in the build stage.
 export function newWorld(mods: Modifiers, seed = Math.floor(Math.random() * 1e9)): World {
   return {
     graph: buildGraph(seed),
@@ -189,6 +202,7 @@ export function newWorld(mods: Modifiers, seed = Math.floor(Math.random() * 1e9)
   };
 }
 
+// Length of the link between two nodes, used as an enemy's travel distance.
 const linkLength = (g: Graph, a: number, b: number) => Math.hypot(g.nodes[a]!.x - g.nodes[b]!.x, g.nodes[a]!.y - g.nodes[b]!.y);
 
 /** Shows a threat intel card the first time a kind appears in this run. */
@@ -233,6 +247,7 @@ function spawn(w: World, kind: Kind, at: number, offset = 0) {
   teach(w, kind);
 }
 
+// Spawns a threat at a random gate. DDoS comes in as a swarm of small bots.
 function spawnFromGate(w: World, kind: Kind) {
   const gate = w.graph.gates[Math.floor(Math.random() * w.graph.gates.length)]!;
   if (kind === "ddos") {
@@ -249,7 +264,11 @@ function spawnFromGate(w: World, kind: Kind) {
 /*                                   Actions                                  */
 /* -------------------------------------------------------------------------- */
 
-/** Starts the next wave (from the build stage). */
+/**
+ * Starts the next wave (from the build stage).
+ * Pseudocode: wave + 1 -> load its settings -> switch to the wave stage -> queue its
+ * spawns -> if it is a boss wave, send the boss right away.
+ */
 export function launchWave(w: World) {
   if (w.stage !== "build" || w.over) return;
   w.wave++;
@@ -280,7 +299,11 @@ export function buildableNodeAt(w: World, x: number, y: number, radius = 24): nu
   return best;
 }
 
-/** Places a tower if the node is free and affordable. Returns true on success. */
+/**
+ * Places a tower if the node is free and affordable. Returns true on success.
+ * Pseudocode: no node or not enough credits -> error sound; else pay, add the tower with
+ * research bonuses applied, and play a build ring and sound.
+ */
 export function placeTower(w: World, kind: TowerKind, node: number): boolean {
   const cost = towerCost(w, kind);
   if (node < 0 || w.credits < cost) {
@@ -311,10 +334,21 @@ export function sellTowerAt(w: World, x: number, y: number, p: Palette): boolean
   return true;
 }
 
+// An ability's cooldown after research (Automation, and Incident Response for Patch).
 export const abilityCooldown = (w: World, kind: AbilityKind) =>
   ABILITIES[kind].cooldown * w.mods.cooldownMul * (kind === "patch" ? w.mods.patchCooldownMul : 1);
 
-/** Triggers an ability. Quarantine needs a target, so it switches to targeting mode. */
+/**
+ * Triggers an ability. Quarantine needs a target, so it switches to targeting mode.
+ *
+ * Pseudocode:
+ *   game over or still cooling down -> error sound
+ *   quarantine -> toggle aiming mode (the next click fires it, see quarantineAt)
+ *   otherwise start the cooldown, then:
+ *     emp       -> shockwave; destroy every non-boss threat; bosses take a little damage
+ *     patch     -> heal the core (capped at max integrity)
+ *     overclock -> towers fire twice as fast for a few seconds
+ */
 export function fireAbility(w: World, kind: AbilityKind, p: Palette) {
   if (w.over || w.cooldowns[kind] > 0) {
     sfx.bad();
@@ -351,7 +385,7 @@ export function fireAbility(w: World, kind: AbilityKind, p: Palette) {
   }
 }
 
-/** Fires Quarantine at a point. */
+/** Fires Quarantine at a point: every hostile within the radius freezes for a few seconds. */
 export function quarantineAt(w: World, x: number, y: number) {
   w.targeting = null;
   w.cooldowns.quarantine = abilityCooldown(w, "quarantine");
@@ -362,7 +396,17 @@ export function quarantineAt(w: World, x: number, y: number) {
   sfx.zap();
 }
 
-/** A click on the play field: hits the best enemy under the pointer. */
+/**
+ * A click on the play field: hits the best enemy under the pointer.
+ *
+ * Pseudocode:
+ *   target = the best enemy within reach of the click that the player can see
+ *            (hostiles beat legit traffic, then nearest wins)
+ *   none -> do nothing
+ *   legit traffic -> penalty: you blocked a real user (integrity - 4, combo lost)
+ *   a hidden trojan -> unmask it, then damage it
+ *   otherwise -> damage it by the player's click damage
+ */
 export function clickAt(w: World, x: number, y: number, p: Palette) {
   let target = -1;
   let bestRank = Infinity;
@@ -402,20 +446,31 @@ export function clickAt(w: World, x: number, y: number, p: Palette) {
 /*                                   Combat                                   */
 /* -------------------------------------------------------------------------- */
 
-/** Whether the player can currently see (and so click) an enemy. */
+/**
+ * Whether the player can currently see (and so click) an enemy.
+ * Only rootkits hide: one is visible once revealed by a Scanner, or while the cursor is near it.
+ */
 export function visible(w: World, e: Enemy): boolean {
   if (e.kind !== "rootkit") return true;
   return e.revealed || (w.mouse.inside && (e.x - w.mouse.x) ** 2 + (e.y - w.mouse.y) ** 2 < 75 * 75);
 }
 
-/** Whether damage can land right now. */
+/**
+ * Whether damage can land right now.
+ * Polymorphic: only during the red half of its cycle. Zero-day: only once profiled by a
+ * Scanner or after it has been out long enough. Everything else: always.
+ */
 function vulnerable(e: Enemy): boolean {
   if (e.kind === "poly") return polyVulnerable(e.age);
   if (e.kind === "zeroday") return e.revealed || e.age > ZERODAY_EXPOSURE;
   return true;
 }
 
-/** Applies damage to the enemy at index `i`, destroying it when its hit points run out. */
+/**
+ * Applies damage to the enemy at index `i`, destroying it when its hit points run out.
+ * Pseudocode: not vulnerable -> "SHIELDED" and stop; else hp -= amount (x1.5 if marked),
+ * flash white; dead -> kill(); alive -> sparks (and a damage number for bosses).
+ */
 function damage(w: World, i: number, amount: number, p: Palette, byPlayer: boolean) {
   const e = w.enemies[i]!;
   if (!vulnerable(e)) {
@@ -437,7 +492,16 @@ function damage(w: World, i: number, amount: number, p: Palette, byPlayer: boole
   }
 }
 
-/** Destroys the enemy at index `i` and pays out its reward. */
+/**
+ * Destroys the enemy at index `i` and pays out its reward.
+ *
+ * Pseudocode:
+ *   combo + 1; credits + reward; score + reward x 5 x combo multiplier
+ *   boss -> slow motion, big explosion, and every ransomware-locked tower unlocks
+ *   else -> a small burst and "+points"
+ *   remove it from the list
+ *   botnet -> its controller is gone, so 3 bots scatter from where it died
+ */
 function kill(w: World, i: number, p: Palette, byPlayer: boolean) {
   const e = w.enemies[i]!;
   const stats = KINDS[e.kind];
@@ -469,7 +533,11 @@ function kill(w: World, i: number, p: Palette, byPlayer: boolean) {
   }
 }
 
-/** A threat (or legit packet) reaches the core. */
+/**
+ * A threat (or legit packet) reaches the core.
+ * Pseudocode: legit -> a served user, small reward. Hostile -> breach: lose integrity
+ * (reduced by Defense in Depth), lose the combo, shake and flash. Either way, remove it.
+ */
 function arrive(w: World, i: number, p: Palette) {
   const e = w.enemies[i]!;
   const stats = KINDS[e.kind];
@@ -502,7 +570,22 @@ export interface StepResult {
   gameOver: boolean;
 }
 
-/** Advances the world by `realDt` seconds. */
+/**
+ * Advances the world by `realDt` seconds. Called once per animation frame.
+ *
+ * Pseudocode, in order:
+ *   1. Clocks: slow motion, shake, flashes, ability cooldowns, intel cards, tower timers.
+ *   2. Spawning: during a wave, release the next threat every `interval` seconds.
+ *   3. For each enemy (backward, because removal swaps):
+ *        tick its timers; scanners in range reveal and mark it; sandboxes slow it;
+ *        a honeypot with room may lure it; frozen enemies do not move
+ *        move along its link; at each node pick the next hop; reaching the core -> arrive
+ *        update its screen position (and the worm's trail); run boss specials
+ *   4. Firewalls: each ready firewall shoots the hostile in range closest to the core.
+ *   5. Effects: age particles, popups, beams and rings.
+ *   6. Wave over? (nothing left to spawn and no hostiles) -> bonus, back to build stage.
+ *   7. Integrity at zero? -> game over.
+ */
 export function step(w: World, realDt: number, p: Palette): StepResult {
   const result: StepResult = { waveCleared: false, gameOver: false };
   if (w.over) return result;
@@ -554,12 +637,14 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
     const stats = KINDS[e.kind];
     e.age += dt;
     e.hitFlash = Math.max(0, e.hitFlash - dt);
+    // Quarantined enemies skip movement entirely until the freeze runs out.
     if (e.frozen > 0) {
       e.frozen -= dt;
       continue;
     }
     let speed = e.speed;
     if (stats.hostile) {
+      // Each sandbox in range multiplies the speed again, so overlapping sandboxes stack.
       for (const s of sandboxes) if ((e.x - s.x) ** 2 + (e.y - s.y) ** 2 < s.range * s.range) speed *= SANDBOX_SLOW;
     }
 
@@ -578,6 +663,9 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
     const lure = e.lure;
 
     if (lure) {
+      // Lured: walk straight at the honeypot instead of following links. Within 8 units it is
+      // captured (one less slot in the honeypot). Otherwise move `speed * dt` along the unit
+      // vector (dx / d, dy / d) that points at it.
       const dx = lure.x - e.x;
       const dy = lure.y - e.y;
       const d = Math.hypot(dx, dy);
@@ -627,7 +715,10 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
       }
     }
 
-    // Boss specials.
+    // Boss specials, every few seconds:
+    //   ransomware -> encrypt (lock) the nearest working tower for 6 s, and drop an exploit
+    //   rootkit    -> drop a disguised trojan
+    //   zero-day   -> none (its trick is immunity, see vulnerable())
     if (stats.boss) {
       e.special -= dt;
       if (e.special <= 0) {
@@ -659,7 +750,11 @@ export function step(w: World, realDt: number, p: Palette): StepResult {
     }
   }
 
-  // Towers.
+  // Towers. Pseudocode per tower:
+  //   locked by ransomware -> count the lock down, do nothing else
+  //   not a firewall       -> nothing to do here (the others work in the enemy loop above)
+  //   firewall: cool down (twice as fast when overclocked); when ready, find the visible
+  //   hostile in range nearest the core, draw a beam, deal 1 damage, reset the cooldown
   const rate = w.overclock > 0 ? 2 : 1;
   for (const t of w.towers) {
     t.flash = Math.max(0, t.flash - dt * 2);

@@ -14,7 +14,10 @@ function subscribe(callback: () => void) {
   return () => mql.removeEventListener("change", callback);
 }
 
-/** True when the user has asked their OS for less motion. */
+/**
+ * True when the user has asked their OS for less motion.
+ * When true, the backdrop draws one still frame and CSS animations are switched off.
+ */
 export function useReducedMotion() {
   return useSyncExternalStore(
     subscribe,

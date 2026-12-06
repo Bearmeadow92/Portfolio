@@ -54,7 +54,11 @@ export function pulse(strength = 1) {
   pendingPulse = Math.max(pendingPulse, strength);
 }
 
-/** Reads the active scene's palette from the CSS variables on <html>. */
+/**
+ * Reads the active scene's palette from the CSS variables on <html>.
+ * Each scene's colors live in CSS (index.css), so the shader always matches the page.
+ * Pseudocode: read --bg, --text and --accent as strings, parse each with hexToVec3.
+ */
 function readPalette(): { bg: Vec3; ink: Vec3; accent: Vec3 } {
   const styles = getComputedStyle(document.documentElement);
   return {
@@ -78,7 +82,16 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string) {
   return shader;
 }
 
-/** Compiles and links one scene's program and looks up its uniform locations once. */
+/**
+ * Compiles and links one scene's program and looks up its uniform locations once.
+ *
+ * Pseudocode:
+ *   program = shared vertex shader + this scene's fragment shader
+ *   bind the triangle's position attribute to slot 0, then link
+ *   link failed? throw with the driver's log
+ *   look up every uniform's location now, so the render loop never searches by name
+ *   (a uniform the scene does not use comes back null, and setting null is a no-op)
+ */
 function buildProgram(gl: WebGL2RenderingContext, vertex: WebGLShader, scene: SceneId): Program {
   const program = gl.createProgram()!;
   gl.attachShader(program, vertex);
@@ -96,6 +109,19 @@ function buildProgram(gl: WebGL2RenderingContext, vertex: WebGLShader, scene: Sc
   };
 }
 
+/**
+ * The canvas component. All the work happens in the first effect below.
+ *
+ * Pseudocode:
+ *   on mount (and when reduced motion changes):
+ *     get a WebGL2 context, or give up quietly and leave the plain page background
+ *     upload one screen covering triangle, compile the starting scene
+ *     set up state: colors, timers, engine model, quality level, pointer position
+ *     every animation frame: frame(now) -> draw(dt) -> one GPU draw call
+ *     listen for pointer, resize, scroll and tab visibility
+ *     expose setScene and setPaused through a ref for the two small effects below
+ *   on unmount: stop the loop, remove listeners, free GPU memory
+ */
 export function Backdrop() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reduced = useReducedMotion();
@@ -174,6 +200,14 @@ export function Backdrop() {
     /** Cursor visibility, 0 to 1. Eases in while the mouse moves and out once it goes idle. */
     let cursor = 0;
 
+    /**
+     * Matches the canvas to the window.
+     * Pseudocode:
+     *   ratio  = device pixel ratio (capped at 2) x the current quality step
+     *   width, height = window size x ratio, at least 1 pixel
+     *   resize the canvas and the GL viewport to match
+     *   if the pointer is idle, park the focal point at a resting spot right of center
+     */
     const resize = () => {
       const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO) * QUALITY_STEPS[quality]!;
       width = Math.max(1, Math.floor(window.innerWidth * ratio));
@@ -192,6 +226,24 @@ export function Backdrop() {
       for (let i = 0; i < 3; i++) current[i]! += (target[i]! - current[i]!) * amount;
     };
 
+    /**
+     * Advances every animated value by dt seconds, then draws one frame.
+     *
+     * Pseudocode:
+     *   k = how far to ease this frame (all at once with reduced motion)
+     *   dim, clear  -> ease toward targets computed from the scroll position
+     *   colors      -> ease toward the scene palette (the crossfade)
+     *   scene swap  -> fade out; at zero swap the program; then fade back in
+     *   engine      -> activity = pointer speed + scroll speed (0 to 1)
+     *                  ease crank speed toward idle + boost x activity
+     *                  (fast when speeding up, slow when slowing down)
+     *                  crank angle += speed x dt, wrapped at two full turns
+     *   pulse       -> take any pending pulse, then decay it exponentially
+     *   idle?       -> the focal point drifts on a slow looping path
+     *   cursor      -> fade the reticle in for a moving mouse, out when idle
+     *   mouse       -> ease the drawn position toward the target position
+     *   upload all uniforms, draw the three vertex triangle
+     */
     const draw = (dt: number) => {
       // Art is strongest in the hero and recedes behind the content further down.
       const targetDim = 1 - 0.78 * Math.min(1, window.scrollY / (window.innerHeight * 0.75));
@@ -260,6 +312,17 @@ export function Backdrop() {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
+    /**
+     * One tick of the requestAnimationFrame loop.
+     *
+     * Pseudocode:
+     *   elapsed = time since the last tick
+     *   dt = smoothed elapsed (capped at 50 ms so a long pause cannot jump the scene)
+     *   time += dt; draw(dt)
+     *   every 250 ms: fps = frames / elapsed; write the X, Y and FPS readout
+     *   every 90 frames: if more than half were slow, drop one quality step
+     *   schedule the next tick
+     */
     const frame = (now: number) => {
       const elapsed = now - last;
       last = now;
@@ -311,6 +374,14 @@ export function Backdrop() {
       });
     };
 
+    /**
+     * (Re)starts rendering in whichever mode applies.
+     * Pseudocode:
+     *   cancel any scheduled frame
+     *   paused, or the tab is hidden? stop here (nothing runs)
+     *   reduced motion? draw one still frame
+     *   otherwise reset the clock and start the animation loop
+     */
     const start = () => {
       cancelAnimationFrame(raf);
       if (paused || document.hidden) return;
@@ -322,6 +393,8 @@ export function Backdrop() {
     };
 
     /* --------------------------------- Listeners -------------------------------- */
+    // Pointer move: convert to canvas pixels (flipping Y), wake from idle, and measure
+    // how fast the pointer is going so the Drivetrain engine can rev.
     const onPointerMove = (e: PointerEvent) => {
       const ratio = width / window.innerWidth;
       mouse.tx = e.clientX * ratio;
@@ -349,6 +422,8 @@ export function Backdrop() {
     window.addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
 
+    // The two controls React uses. setScene queues a crossfade to a new shader and palette.
+    // setPaused stops or resumes the loop (used while a window covers the page).
     engine.current = {
       setScene(id) {
         nextScene = id;

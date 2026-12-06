@@ -12,7 +12,15 @@ import { applyScene } from "../lib/scene";
 import { openItem } from "../lib/launcher";
 import { scrollToSection, setMatrix } from "../lib/effects";
 
-/** Executes the side effect a command asked for. `clear` is handled by the terminal itself. */
+/**
+ * Executes the side effect a command asked for. `clear` is handled by the terminal itself.
+ *
+ * Pseudocode (one branch per action type):
+ *   navigate -> smooth scroll to the section
+ *   scene    -> switch the background scene and palette
+ *   open     -> open the game or tool window
+ *   matrix   -> start the Matrix rain
+ */
 export function performAction(action: Action) {
   // `Action` is a discriminated union: TypeScript narrows `action` inside each case, so
   // `action.target` only exists for "navigate", `action.value` for "scene", and so on.

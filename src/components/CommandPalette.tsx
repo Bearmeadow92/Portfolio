@@ -30,6 +30,7 @@ interface PaletteAction {
   run: () => void;
 }
 
+// "work" -> "Work", for the "Go to ..." labels.
 const capitalize = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 
 /** Every action, built once at module load from the catalog, sections, and scenes. */
@@ -41,8 +42,19 @@ const ACTIONS: PaletteAction[] = [
   { id: "matrix", label: "Enter the Matrix", group: "Secrets", run: () => setMatrix(true) },
 ];
 
-/** Ctrl/Cmd + K quick launcher with fuzzy search and full keyboard navigation. */
+/**
+ * Ctrl/Cmd + K quick launcher with fuzzy search and full keyboard navigation.
+ *
+ * Pseudocode:
+ *   Ctrl/Cmd + K anywhere          -> toggle open
+ *   on open                        -> clear the search, highlight row 0, showModal()
+ *   on each keystroke in the box   -> score every action, drop misses, sort best first
+ *   Up / Down                      -> move the highlight, wrapping at the ends
+ *   Enter or click                 -> close, then run the highlighted action
+ *   Esc or a click outside         -> close
+ */
 export function CommandPalette() {
+  // open: is the palette showing. query: the search text. active: highlighted row index.
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -94,6 +106,7 @@ export function CommandPalette() {
     listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
+  // Runs an action: close first, then act on the next frame.
   const run = (action?: PaletteAction) => {
     if (!action) return;
     setOpen(false);

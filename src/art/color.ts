@@ -12,6 +12,15 @@ export type Vec3 = [number, number, number];
  * Parses a CSS hex color (#rgb, #rgba, #rrggbb, or #rrggbbaa) into three 0..1 channels.
  * Alpha is ignored, since the backdrop is always opaque. Returns black for anything else,
  * so a bad value can never crash the render loop.
+ *
+ * Pseudocode, with "#f43" as the example:
+ *   hex = trim spaces, drop a leading "#"           "f43"
+ *   3 or 4 digits? double every digit              "ff4433"
+ *   not 6 or 8 hex digits? return black            (safe fallback)
+ *   n = first six digits read as one number        0xff4433
+ *   red   = (n >> 16) & 255, then / 255             1.0
+ *   green = (n >> 8)  & 255, then / 255             0.27
+ *   blue  =  n        & 255, then / 255             0.2
  */
 export function hexToVec3(input: string): Vec3 {
   let hex = input.trim().replace(/^#/, "");

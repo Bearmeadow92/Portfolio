@@ -1,29 +1,58 @@
-# Netlify build + deploy configuration.
+# Netlify build and deploy configuration. Netlify reads this file on every deploy.
+#
+# The flow on each deploy:
+#   1. Netlify clones the repository and installs dependencies.
+#   2. It runs `npm run build` (see [build] below), which writes the site to dist/.
+#   3. It scans the built HTML for forms (the hidden contact form in index.html).
+#   4. It publishes dist/ to its global CDN, applying the redirects and headers below.
+
 [build]
   command = "npm run build"
   publish = "dist"
 
 [build.environment]
+  # Match the Node version used locally and in CI (.github/workflows/ci.yml).
   NODE_VERSION = "22"
 
-# Single page app fallback, so deep links never 404.
+# Single page app fallback. The whole site is one page (index.html) that React draws,
+# so any unknown path is served index.html with a 200 status instead of a 404. Real
+# files (like /assets/*.js) still win, because Netlify only applies this rule when no
+# file matches the path.
 [[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
 
-# Security headers. A cybersecurity grad's portfolio should pass a header scan. :)
+# Security headers, sent with every response. A cybersecurity grad's portfolio should
+# pass a header scan. :)
 [[headers]]
   for = "/*"
   [headers.values]
+    # Never allow this site inside someone else's <iframe> (stops clickjacking).
     X-Frame-Options = "DENY"
+    # Browsers must trust the declared file type and never guess (stops MIME sniffing).
     X-Content-Type-Options = "nosniff"
+    # When following a link off the site, send only the domain, never the full URL.
     Referrer-Policy = "strict-origin-when-cross-origin"
+    # The site never needs the camera, microphone, or location, so turn them off outright.
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    # HTTPS only, remembered by the browser for a year (HSTS).
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    # Content Security Policy: an allowlist of where code and assets may load from.
+    #   default-src 'self'      Anything not listed below must come from this site.
+    #   script-src 'self'       Only our own bundled scripts run. No inline or third party JS,
+    #                           which blocks most cross site scripting (XSS) payloads.
+    #   style-src ...           Our CSS, inline style attributes (React uses them for things
+    #                           like progress widths), and the Google Fonts stylesheet.
+    #   font-src ...            Our fonts plus the Google Fonts file host.
+    #   img-src 'self' data:    Our images plus data: URLs (small inline images).
+    #   connect-src 'self'      fetch() may only talk to this site (the contact form POST).
+    #   frame-ancestors 'none'  The modern version of X-Frame-Options DENY.
+    #   base-uri, form-action   A <base> tag or a form can never point somewhere else.
     Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
-# Hashed build assets can be cached forever.
+# Built assets have a content hash in their names (index-BWIKbVj0.js). A changed file gets
+# a new name, so an old name's content never changes and can be cached for a year.
 [[headers]]
   for = "/assets/*"
   [headers.values]

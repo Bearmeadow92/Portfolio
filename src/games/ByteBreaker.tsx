@@ -45,6 +45,7 @@ import { COLS, ROWS, buildGrid, chainMultiplier, detonate, levelName, type Brick
 // so all the math below is resolution independent.
 const W = 800;
 const H = 500;
+// Layout of the board in logical units: paddle row and size, ball radius, brick grid.
 const PADDLE_Y = H - 34;
 const PADDLE_H = 12;
 const PADDLE_W = 110;
@@ -60,6 +61,7 @@ const CELL_W = BRICK_W + GAP;
 const CELL_H = BRICK_H + GAP;
 const BOLT_SPEED = 720;
 
+// The six power ups. `label` is the letter on the falling capsule, `text` the popup.
 type PowerKind = "wide" | "multi" | "slow" | "life" | "laser" | "fire";
 
 const POWERS: Record<PowerKind, { label: string; text: string }> = {
@@ -138,10 +140,14 @@ interface World {
 /* -------------------------------------------------------------------------- */
 
 // Ball speed in units per second: faster each level, capped so it stays playable.
+// --- Building a world ---
 const baseSpeed = (level: number) => Math.min(350 + level * 22, 540);
 
+// A new ball resting on the paddle, waiting for the player to launch it.
 const stuckBall = (paddleX: number): Ball => ({ x: paddleX, y: PADDLE_Y - BALL_R - 1, vx: 0, vy: 0, stuck: true });
 
+// Loads a level into an existing world: build its bricks, reset the balls and drops,
+// and show the "SPRINT n" banner for 2.2 seconds. Score and lives carry over.
 function loadLevel(w: World, level: number) {
   const { grid, breakable } = buildGrid(level);
   w.level = level;
@@ -155,6 +161,7 @@ function loadLevel(w: World, level: number) {
   w.banner = 2.2;
 }
 
+// A brand new game: three lives, score zero, level 1.
 function newWorld(): World {
   const w: World = {
     grid: [], remaining: 0, dirty: true, balls: [], powers: [], bolts: [],
@@ -175,12 +182,25 @@ const brickCenter = (index: number) => ({
   y: TOP + Math.floor(index / COLS) * CELL_H + BRICK_H / 2,
 });
 
+// Each row gets its own color from the palette, cycling every eight rows.
 const rowColor = (p: Palette, row: number) => [p.bad, p.warn, p.accent2, p.accent, p.good, p.accent, p.accent2, p.warn][row % 8]!;
 
 /* -------------------------------------------------------------------------- */
 /*                                  Component                                 */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Pseudocode for the whole game:
+ *   every frame (dt seconds):
+ *     if playing: update(dt)
+ *       tick down every timer (banner, shake, power ups)
+ *       move the paddle toward the mouse or keys
+ *       move each ball in small sub-steps; each step: walls, paddle, then nearby bricks
+ *       fire and move laser bolts; drop and catch power ups
+ *       all breakable bricks gone -> next level; all balls gone -> lose a life or game over
+ *     draw(): bricks (cached), power ups, bolts, paddle, balls, particles, then the HUD
+ *   the overlay (menu, pause, game over) is React, drawn over the canvas
+ */
 export default function ByteBreaker() {
   const { canvasRef, ctxRef, paletteRef } = useGameCanvas(W, H);
   const world = useRef<World>(newWorld());
@@ -193,6 +213,7 @@ export default function ByteBreaker() {
 
   /* ------------------------------ Game actions ----------------------------- */
 
+  // Start a fresh game: re-read colors (the scene may have changed) and build a new world.
   const start = useCallback(() => {
     paletteRef.current = readPalette();
     world.current = newWorld();
@@ -200,6 +221,7 @@ export default function ByteBreaker() {
     sfx.power();
   }, [paletteRef]);
 
+  // Launch every ball that is resting on the paddle, up and slightly to a random side.
   const launch = useCallback(() => {
     const w = world.current;
     const speed = baseSpeed(w.level);
@@ -215,7 +237,11 @@ export default function ByteBreaker() {
     }
   }, []);
 
-  /** Pays out score and effects for a destroyed brick. */
+  /**
+   * Pays out score and effects for a destroyed brick.
+   * Pseudocode: steel -> just sparks. Otherwise: one fewer brick left, chain + 1,
+   * add points (hp x level x chain multiplier), show "+points", sparks, and maybe drop a power up.
+   */
   const award = (w: World, index: number, brick: Brick, p: Palette, dropChance: number) => {
     const { x, y } = brickCenter(index);
     if (brick.type === "steel") {
@@ -236,6 +262,12 @@ export default function ByteBreaker() {
   /**
    * Damages the brick at a grid index and handles destruction, including explosions.
    * @returns True if the brick should deflect whatever hit it.
+   *
+   * Pseudocode:
+   *   steel                 -> sparks and a clink, nothing breaks (but it deflects)
+   *   hp left after damage  -> small sparks, mark the brick layer for repaint
+   *   explosive and dead    -> detonate the whole chain, award every brick, shake the screen
+   *   normal and dead       -> remove it and award it
    */
   const damageBrick = (w: World, index: number, dmg: number, p: Palette) => {
     const brick = w.grid[index];
@@ -267,6 +299,8 @@ export default function ByteBreaker() {
     return true;
   };
 
+  // A caught power up: timed ones set a countdown in seconds, life adds a heart (max 5),
+  // and multi ball splits every moving ball into three.
   const applyPower = (w: World, kind: PowerKind, p: Palette) => {
     sfx.power();
     w.popups.push({ x: w.paddleX, y: PADDLE_Y - 20, text: POWERS[kind].text, life: 1.2, color: p.accent2 });
@@ -327,6 +361,7 @@ export default function ByteBreaker() {
 
   usePauseOnHide(() => setPhase((p) => (p === "playing" ? "paused" : p)));
 
+  // Mouse or touch sets where the paddle should go; a press also launches the ball.
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     world.current.targetX = toLocal(e.currentTarget, e, W, H).x;
   };
@@ -342,6 +377,14 @@ export default function ByteBreaker() {
   /**
    * Moves one ball a small step and resolves collisions.
    * @returns False if the ball fell off the bottom of the screen.
+   *
+   * Pseudocode:
+   *   move the ball by velocity * dt
+   *   hit a side or the top wall      -> reflect, and push it back inside
+   *   fell below the screen           -> return false (ball lost)
+   *   moving down onto the paddle     -> bounce up at an angle set by where it landed
+   *   overlapping a brick nearby      -> fireball: burn through it;
+   *                                      else bounce off the face it came through, damage it
    */
   const stepBall = (w: World, b: Ball, dt: number, p: Palette): boolean => {
     b.x += b.vx * dt;
@@ -413,6 +456,7 @@ export default function ByteBreaker() {
     return true;
   };
 
+  // One simulation tick. See the pseudocode above the component for the order of steps.
   const update = (dt: number) => {
     const w = world.current;
     const p = paletteRef.current!;
@@ -424,6 +468,7 @@ export default function ByteBreaker() {
     w.fireTimer = Math.max(0, w.fireTimer - dt);
 
     // Paddle: the keyboard nudges the target, then the paddle eases toward it.
+    // Keys move the target 640 units per second; the wide power up widens the paddle.
     if (keys.current.left) w.targetX -= 640 * dt;
     if (keys.current.right) w.targetX += 640 * dt;
     w.paddleW = w.wideTimer > 0 ? 170 : PADDLE_W;
@@ -568,6 +613,7 @@ export default function ByteBreaker() {
     w.dirty = false;
   };
 
+  // Draws one frame. Order matters: later drawings paint over earlier ones.
   const draw = () => {
     const ctx = ctxRef.current;
     const p = paletteRef.current;
@@ -675,6 +721,7 @@ export default function ByteBreaker() {
       ctx.fillText(timers.join("  "), 16, H - 8);
     }
 
+    // Hints: how to launch while a ball waits on the paddle, and the level banner.
     if (w.balls.some((b) => b.stuck)) {
       ctx.textAlign = "center";
       ctx.fillStyle = p.muted;

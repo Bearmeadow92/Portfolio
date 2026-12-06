@@ -14,7 +14,20 @@ import { sfx } from "../lib/sound";
 /** Characters the rain is made of. */
 const GLYPHS = "アイウエオカキクケコサシスセソタチツテトナニヌネノ0101001101<>{}[]$#=;";
 
-/** Full screen digital rain. Unlocked by the Konami code or the `matrix` terminal command. */
+/**
+ * Full screen digital rain. Unlocked by the Konami code or the `matrix` terminal command.
+ *
+ * Pseudocode:
+ *   when turned on:
+ *     size the canvas to the window; give every 16 px column a drop at a random row above
+ *     the top
+ *     every 45 ms:
+ *       darken the whole canvas a little (old glyphs fade into trails)
+ *       for each column: draw a random glyph at the drop's row (sometimes white),
+ *                        then move the drop down; past the bottom it may restart at top
+ *     stop after 9 seconds, on any key, or on click
+ *   when turned off: render nothing
+ */
 export function MatrixRain() {
   const on = useMatrix();
   const canvasRef = useRef<HTMLCanvasElement>(null);

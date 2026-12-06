@@ -1,7 +1,16 @@
+# Files git should never track. Everything here is generated or machine specific.
+
+# Installed packages. Anyone can recreate them with `npm ci` from package-lock.json.
 node_modules
+# The production build output. Netlify builds it fresh on every deploy.
 dist
+# Local Netlify CLI state.
 .netlify
+# Local-only overrides such as .env.local, which may hold secrets.
 *.local
+# macOS folder metadata.
 .DS_Store
+# Test coverage reports.
 coverage
+# TypeScript's incremental build cache.
 *.tsbuildinfo

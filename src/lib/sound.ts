@@ -16,9 +16,11 @@ type Wave = OscillatorType;
 // One shared AudioContext for the whole site. Creating one per sound would leak audio
 // resources, and browsers cap how many can exist.
 let ctx: AudioContext | null = null;
+// The mute flag, loaded once at startup, and the components listening for changes to it.
 let muted = readMuted();
 const listeners = new Set<() => void>();
 
+// Reads the saved mute choice. A try/catch because storage can throw (privacy modes).
 function readMuted() {
   try {
     return localStorage.getItem("ngt:muted") === "1";
@@ -41,6 +43,15 @@ function audio() {
  * @param wave     Oscillator shape, which sets the timbre.
  * @param volume   Peak gain. Kept low so effects never startle.
  * @param slideTo  Optional pitch to glide to, for "pew" style sweeps.
+ *
+ * Pseudocode:
+ *   if muted: do nothing
+ *   create an oscillator (the sound source) and a gain node (the volume knob)
+ *   set the pitch, and optionally schedule a glide to `slideTo`
+ *   schedule the volume: silent -> full in 10 ms -> fade to silent by `duration`
+ *   connect oscillator -> gain -> speakers, start now, stop just after the fade ends
+ * All timing uses the audio clock (ac.currentTime), which is far more precise than
+ * setTimeout, so notes start and stop exactly when scheduled.
  */
 function tone(freq: number, duration: number, wave: Wave = "square", volume = 0.06, slideTo?: number) {
   if (muted) return;
@@ -69,6 +80,8 @@ function tone(freq: number, duration: number, wave: Wave = "square", volume = 0.
 }
 
 /** Named sound effects used by the games and UI. Each is a no-op while muted. */
+// Each effect is one or more tones. Reading a line: tone(pitch Hz, seconds, wave, volume,
+// glide to Hz). High and short reads as a click; a falling sawtooth reads as "bad".
 export const sfx = {
   click: () => tone(660, 0.05, "square", 0.03),
   hit: () => tone(880, 0.08, "square", 0.05, 1320),
@@ -89,7 +102,10 @@ export const sfx = {
   },
 };
 
-/** Mutes or unmutes all sound, remembers the choice, and notifies subscribed components. */
+/**
+ * Mutes or unmutes all sound, remembers the choice, and notifies subscribed components.
+ * Pseudocode: update the flag -> save it -> call every listener so the toggle re-renders.
+ */
 export function setMuted(value: boolean) {
   muted = value;
   try {
@@ -100,7 +116,12 @@ export function setMuted(value: boolean) {
   listeners.forEach((l) => l());
 }
 
-/** React binding for the global mute flag. */
+/**
+ * React binding for the global mute flag. useSyncExternalStore takes three functions:
+ *   subscribe(callback)  add the component's callback, and return how to remove it
+ *   getSnapshot()        the current value on the client
+ *   getServerSnapshot()  the value during server rendering (false, never used here)
+ */
 export function useMuted() {
   return useSyncExternalStore(
     (cb) => {

@@ -21,6 +21,8 @@ export interface CatalogItem {
   highlights: string[];
 }
 
+// To add a project: add an entry here, then map its id to a component in
+// src/components/registry.ts. The Work section, terminal and palette pick it up.
 export const catalog: readonly CatalogItem[] = [
   {
     id: "firewall",

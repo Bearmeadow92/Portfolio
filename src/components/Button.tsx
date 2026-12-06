@@ -27,7 +27,17 @@ interface BaseProps {
 type AsButton = BaseProps & ButtonHTMLAttributes<HTMLButtonElement> & { href?: undefined };
 type AsLink = BaseProps & AnchorHTMLAttributes<HTMLAnchorElement> & { href: string };
 
-/** Renders an <a> when given `href`, otherwise a <button>. Both get the same effects. */
+/**
+ * Renders an <a> when given `href`, otherwise a <button>. Both get the same effects.
+ *
+ * Pseudocode:
+ *   on pointer move over the button:
+ *     find the pointer's position inside the button
+ *     hand it to CSS as --x / --y (where the liquid fill grows from)
+ *     if it is a real mouse and motion is allowed: shift the button toward the pointer
+ *   on pointer leave: clear the shift (CSS transitions it back to rest)
+ *   render: <a> if there is an href, else <button type="button">
+ */
 export function Button({ variant = "ghost", className = "", children, ...rest }: AsButton | AsLink) {
   const reduced = useReducedMotion();
 
@@ -51,6 +61,7 @@ export function Button({ variant = "ghost", className = "", children, ...rest }:
     e.currentTarget.style.transform = "";
   };
 
+  // Props both versions share: the CSS classes and the three pointer handlers.
   const shared = {
     className: `btn ${variant === "primary" ? "btn-primary" : ""} ${className}`,
     onPointerEnter: onPointerMove,

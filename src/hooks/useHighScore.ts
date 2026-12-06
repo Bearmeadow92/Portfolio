@@ -8,7 +8,15 @@
 import { useCallback } from "react";
 import { useLocalStorage } from "./useLocalStorage";
 
-/** Per-game best score, persisted locally. `submit` returns true on a new record. */
+/**
+ * Per-game best score, persisted locally. `submit` returns true on a new record.
+ *
+ * Pseudocode for submit(score):
+ *   is it a record? -> yes if there is no best yet, or the score beats the best
+ *                      ("beats" means higher, or lower for move-counting games)
+ *   if a record: save it as the new best
+ *   return whether it was a record (the game over screen says "New record")
+ */
 export function useHighScore(gameId: string, lowerIsBetter = false) {
   const [best, setBest] = useLocalStorage<number | null>(`ngt:hs:${gameId}`, null);
 

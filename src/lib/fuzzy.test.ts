@@ -1,5 +1,8 @@
 /**
  * @file Unit tests for fuzzy.ts.
+ *
+ * Checks that a subsequence matches ("fwd" in "Firewall Defender"), a non-match returns -1,
+ * and that the ranking puts a clean word-start match above a scattered one.
  */
 import { describe, expect, it } from "vitest";
 import { fuzzyScore } from "./fuzzy";

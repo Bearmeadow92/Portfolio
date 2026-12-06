@@ -11,6 +11,13 @@
  *     their slot ("swap-remove") instead of Array.splice, which is O(n).
  *  3. Draw static content once. Backgrounds are rendered to an offscreen canvas and
  *     then blitted with a single drawImage call per frame.
+ *
+ * How a game uses this file, start to finish:
+ *   1. useGameCanvas(W, H)          -> a sharp canvas sized for the screen, plus its palette
+ *   2. createLayer(...)             -> paint the static background once
+ *   3. useGameLoop((dt) => {...})   -> every frame: update the world by dt, then draw it
+ *   4. ParticlePool / popups        -> sparks and "+100" text, recycled without garbage
+ *   5. usePauseOnHide(...)          -> pause automatically when the tab is hidden
  */
 import { useEffect, useRef } from "react";
 
@@ -41,6 +48,8 @@ export interface Palette {
  * Called once when a game starts, never per frame (getComputedStyle forces style recalculation).
  */
 export function readPalette(): Palette {
+  // Pseudocode: find the .stage element (or <html>), read each CSS color variable as a
+  // string like "#ff4433", and fall back to a related color if an optional one is missing.
   const s = getComputedStyle(document.querySelector(".stage") ?? document.documentElement);
   const v = (name: string) => s.getPropertyValue(name).trim();
   return {
@@ -134,6 +143,9 @@ export function drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number, co
 /**
  * Sets up a game canvas once on mount.
  * @returns Refs to the canvas element, its 2D context, and the game palette.
+ *
+ * Pseudocode: after the canvas mounts -> size it for the screen's pixel density, keep its
+ * 2D context, and read the palette. All three are refs, so updating them never re-renders.
  */
 export function useGameCanvas(width: number, height: number) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -154,6 +166,13 @@ export function useGameCanvas(width: number, height: number) {
  *
  * - Delta is clamped to 50ms, so returning to a backgrounded tab cannot teleport objects.
  * - The callback is stored in a ref, so the loop never restarts when its identity changes.
+ *
+ * Pseudocode:
+ *   while running:
+ *     on each animation frame (about 60 per second):
+ *       dt = seconds since the previous frame, capped at 0.05
+ *       call the game's callback with dt (it updates and draws)
+ *   when running turns false or the component unmounts: cancel the next frame
  */
 export function useGameLoop(callback: (dt: number) => void, running: boolean) {
   const cb = useRef(callback);
@@ -235,7 +254,15 @@ export class ParticlePool {
     this.color = new Array<string>(capacity).fill("");
   }
 
-  /** Spawns `count` particles flying outward from a point at random angles. */
+  /**
+   * Spawns `count` particles flying outward from a point at random angles.
+   *
+   * Pseudocode:
+   *   n = how many fit (never more than the free slots)
+   *   for each new particle, written into slot `count` (then count + 1):
+   *     start at (x, y), pick a random direction and a speed between 30% and 100%
+   *     velocity = direction * speed; live 0.4 to 0.8 seconds; random size 2 to 4.5 px
+   */
   burst(x: number, y: number, color: string, count = 14, speed = 180) {
     const n = Math.min(count, this.capacity - this.count);
     for (let k = 0; k < n; k++) {
@@ -254,7 +281,14 @@ export class ParticlePool {
     }
   }
 
-  /** Advances every particle and recycles the dead ones. */
+  /**
+   * Advances every particle and recycles the dead ones.
+   *
+   * Pseudocode (walking backward over the live slots):
+   *   life -= dt
+   *   if dead: copy the last live particle into this slot and shrink count (swap-remove)
+   *   else: position += velocity * dt; velocity *= drag (particles slow down as they fly)
+   */
   update(dt: number) {
     // Frame-rate independent drag: 0.96 per frame at 60fps.
     // Multiplying by 0.96 every frame would slow particles more on faster screens.
@@ -327,6 +361,7 @@ export function updatePopups(list: Popup[], dt: number) {
   }
 }
 
+// Draws each popup at its position, fading out over its final half second.
 export function drawPopups(ctx: CanvasRenderingContext2D, list: Popup[]) {
   ctx.font = "bold 14px 'Geist Mono', monospace";
   ctx.textAlign = "center";
@@ -354,6 +389,7 @@ export function swapRemove<T>(list: T[], index: number) {
   if (index < list.length) list[index] = last;
 }
 
+// Limits v to the range [min, max]. clamp(5, 0, 3) is 3, clamp(-1, 0, 3) is 0.
 export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
 /** Random element of a non-empty array. O(1). */

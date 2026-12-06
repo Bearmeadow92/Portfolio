@@ -3,7 +3,11 @@
  */
 import { setMuted, sfx, useMuted } from "../lib/sound";
 
-/** Toggles the global mute flag. Plays a click when unmuting, as instant confirmation. */
+/**
+ * Toggles the global mute flag. Plays a click when unmuting, as instant confirmation.
+ * Pseudocode: on click -> flip the flag (saved and shared site-wide); if sound just came
+ * on, click. aria-pressed tells screen readers whether sound is currently on.
+ */
 export function SoundToggle() {
   const muted = useMuted();
   return (

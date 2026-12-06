@@ -17,6 +17,7 @@ import { openPalette } from "./CommandPalette";
 import { SceneButton } from "./SceneSwitcher";
 import { SoundToggle } from "./SoundToggle";
 
+// The section links, in page order. The same ids are the sections' HTML ids.
 const LINKS = [
   { id: "work", label: "Work" },
   { id: "about", label: "About" },
@@ -28,6 +29,14 @@ const LINKS = [
 /** Section ids watched by the scrollspy. Module level so the array identity is stable. */
 const SECTION_IDS = ["home", ...LINKS.map((l) => l.id)];
 
+/**
+ * Pseudocode:
+ *   active  = the section currently on screen (scrollspy) -> highlights its link
+ *   on scroll (at most once per frame):
+ *     progress line width = how far down the page we are
+ *     scrolled = past 40 px -> gives the header a solid background
+ *   small screens: a Menu button shows or hides the stacked link list
+ */
 export function Navbar() {
   const active = useActiveSection(SECTION_IDS);
   const [scrolled, setScrolled] = useState(false);

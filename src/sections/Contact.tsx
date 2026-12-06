@@ -31,8 +31,10 @@ interface Fields {
   message: string;
 }
 
+// Error text per field. Partial: a field with no error simply has no entry.
 type Errors = Partial<Record<keyof Fields, string>>;
 
+// A blank form, used at the start and to reset after a successful send.
 const EMPTY: Fields = { name: "", email: "", subject: "", message: "" };
 
 /** Client side validation. The server (Netlify) still treats all input as untrusted. */
@@ -40,6 +42,12 @@ const EMPTY: Fields = { name: "", email: "", subject: "", message: "" };
 // boundary, since anyone can POST to Netlify directly, skipping this code entirely.
 // The email pattern is deliberately loose (something@something.tld): strict email
 // regexes reject real addresses, and the only true test is whether a reply arrives.
+// Pseudocode:
+//   name under 2 characters          -> error
+//   email not shaped like a@b.cc      -> error
+//   message under 10 characters       -> error
+//   subject is optional, never checked
+//   return the errors found (an empty object means the form is valid)
 function validate(f: Fields): Errors {
   const e: Errors = {};
   if (f.name.trim().length < 2) e.name = "Please share your name.";
@@ -66,7 +74,17 @@ export function Contact() {
     if (errors[key]) setErrors((er) => ({ ...er, [key]: undefined }));
   };
 
-  /** Validates, then posts the form to Netlify as URL encoded data. */
+  /**
+   * Validates, then posts the form to Netlify as URL encoded data.
+   *
+   * Pseudocode:
+   *   stop the browser's own page-reloading submit
+   *   validate; if anything is wrong, show the errors and stop
+   *   status = sending (the button says "Sending" and is disabled)
+   *   POST form-name, the honeypot, and the fields to "/"
+   *     ok      -> status = sent, clear the form, play a sound, pulse the backdrop
+   *     not ok  -> status = error ("did not go through, email me directly")
+   */
   const submit = async (e: React.FormEvent) => {
     // Stop the browser's default full page form submission; fetch sends it instead.
     e.preventDefault();

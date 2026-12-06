@@ -1,14 +1,25 @@
 <!doctype html>
+<!--
+  The one and only HTML page. Vite serves it in development and uses it as the entry
+  point for the production build. It is intentionally almost empty: React draws the whole
+  site into <div id="root"> below. What lives here is only what must exist before any
+  JavaScript runs: the page title and search/social previews, the font links, a no-JS
+  message, and the hidden form Netlify needs to find.
+-->
 <html lang="en">
   <head>
+    <!-- Text encoding, and "render at the device's real width" so phones do not zoom out. -->
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Title and description shown in browser tabs and search results. -->
     <title>Jesse | NextGenTechnologist</title>
     <meta
       name="description"
       content="Jesse, a cybersecurity grad who loves software and helping new technologists find their way into tech. Security tools, playable games, and live generative art, designed by Jesse and coded with AI."
     />
+    <!-- Colors the mobile browser's address bar to match the dark page. -->
     <meta name="theme-color" content="#05070d" />
+    <!-- Open Graph tags: the preview card shown when the link is shared on social media. -->
     <meta property="og:title" content="Jesse | NextGenTechnologist" />
     <meta
       property="og:description"
@@ -16,6 +27,11 @@
     />
     <meta property="og:type" content="website" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!--
+      Fonts: preconnect opens the connections to Google Fonts early, while the page is
+      still loading, so the font files arrive sooner. display=swap shows fallback text
+      right away and swaps in Geist when it lands, so text is never invisible.
+    -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -24,6 +40,7 @@
     />
   </head>
   <body>
+    <!-- Shown only when JavaScript is turned off, since the whole site is built by JS. -->
     <noscript>
       This portfolio is an interactive React app, so please enable JavaScript. Thanks!
     </noscript>
@@ -41,6 +58,8 @@
       <input type="text" name="bot-field" />
     </form>
 
+    <!-- React mounts here (see src/main.tsx). type="module" loads the script as an ES
+         module, which is also deferred, so it runs after the HTML is parsed. -->
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

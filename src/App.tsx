@@ -11,6 +11,16 @@
  *
  * App holds no state of its own. Shared state (current scene, open window, mute flag)
  * lives in tiny external stores in src/lib, so opening a game never re-renders the page.
+ *
+ * Render order, top of the file to the bottom of the screen stack:
+ *   1. Skip link        Hidden until the first Tab press. Accessibility.
+ *   2. Backdrop         The live WebGL art, fixed behind everything.
+ *   3. Navbar           Sticky top bar.
+ *   4. <main>           The page itself: Hero, Work, About, Skills, Terminal, Contact.
+ *   5. Footer
+ *   6. Overlays         Launcher (game and tool windows), Command palette (Ctrl+K),
+ *                       Matrix rain (Konami code), and the custom cursor ring.
+ * Later siblings paint on top of earlier ones, which is why the overlays come last.
  */
 import { useCallback } from "react";
 import { Backdrop } from "./art/Backdrop";
@@ -43,6 +53,7 @@ export default function App() {
       </a>
       <Backdrop />
       <Navbar />
+      {/* Sections in reading order. Each has an id that the navbar and `goto` scroll to. */}
       <main id="main">
         <Hero />
         <Work />
@@ -52,6 +63,7 @@ export default function App() {
         <Contact />
       </main>
       <Footer />
+      {/* Global overlays. Each one renders nothing until its store says it is open. */}
       <Launcher />
       <CommandPalette />
       <MatrixRain />

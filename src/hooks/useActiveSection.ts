@@ -6,6 +6,14 @@ import { useEffect, useState } from "react";
 /**
  * Scrollspy: reports which section currently crosses the middle band of the viewport.
  * One IntersectionObserver watches every section, so there are no scroll listeners.
+ *
+ * Pseudocode:
+ *   on mount:
+ *     create one observer that watches a thin band near the middle of the screen
+ *     observe every section element by id
+ *     whenever a section enters the band: active = that section's id
+ *   on unmount: stop observing
+ * The navbar uses the result to underline the link for the section being read.
  */
 export function useActiveSection(ids: readonly string[]) {
   // `ids` must be a stable array (module constant), or the observer would be rebuilt every render.

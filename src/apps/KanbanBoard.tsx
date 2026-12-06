@@ -29,12 +29,14 @@ interface Task {
   priority: Priority;
 }
 
+// The three columns, left to right, with their display title and heading color.
 const COLUMNS: { id: Column; title: string; accent: string }[] = [
   { id: "todo", title: "Backlog", accent: "text-muted" },
   { id: "doing", title: "In progress", accent: "text-accent" },
   { id: "done", title: "Shipped", accent: "text-good" },
 ];
 
+// Border and text color for each priority tag: green low, amber medium, red high.
 const PRIORITY_STYLES: Record<Priority, string> = { low: "border-good/50 text-good", med: "border-warn/50 text-warn", high: "border-bad/50 text-bad" };
 /** Clicking a priority tag cycles low, med, high, and back to low. */
 const NEXT_PRIORITY: Record<Priority, Priority> = { low: "med", med: "high", high: "low" };
@@ -47,9 +49,21 @@ const SEED: Task[] = [
   { id: "4", text: "Practice data structures and algorithms", column: "todo", priority: "med" },
 ];
 
+/**
+ * Pseudocode:
+ *   tasks = the saved list from localStorage (or the starter tasks)
+ *   group the tasks by column once per change
+ *   Add form       -> trim, cap at 120 characters, append to Backlog with medium priority
+ *   drag a card    -> remember its id; drop on a column -> move that id into the column
+ *   arrow buttons  -> move one column left or right (the keyboard way to do the same)
+ *   priority tag   -> cycle low -> med -> high -> low
+ *   x button       -> delete; "Reset board" -> back to the starter tasks
+ * Every change produces a new array, which useLocalStorage saves automatically.
+ */
 export default function KanbanBoard() {
   const [tasks, setTasks, resetTasks] = useLocalStorage<Task[]>("ngt:kanban", SEED);
   const [draft, setDraft] = useState("");
+  // The column a card is currently dragged over, so it can be highlighted as a drop target.
   const [dragOver, setDragOver] = useState<Column | null>(null);
 
   /**

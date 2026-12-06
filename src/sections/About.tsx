@@ -13,6 +13,12 @@ import { timeline } from "../data/timeline";
 import { Reveal } from "../components/Reveal";
 import { SectionHeading } from "../components/SectionHeading";
 
+// Pseudocode (top to bottom of the section):
+//   heading "02 About"
+//   lead sentence (large), then the three body paragraphs in columns
+//   the "How this site was built" note
+//   "Path": one row per timeline entry (when, what, where)
+//   "Off the clock": numbered cards from profile.offTheClock
 export function About() {
   return (
     <section id="about" className="mx-auto max-w-[1400px] scroll-mt-20 px-5 py-28 sm:px-10">
