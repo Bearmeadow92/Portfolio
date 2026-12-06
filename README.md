@@ -34,11 +34,12 @@ Four switchable scenes, each a fragment shader written from scratch. Each scene 
 | **Subnet Calculator** | Network, broadcast, host ranges, and a live binary view for any IPv4 CIDR block. O(1) bitwise math. |
 | **Mission Board** | A Kanban board with native HTML5 Drag and Drop, keyboard fallbacks, and localStorage persistence. |
 
-### Games (HTML5 Canvas, no game libraries)
+### Games (Canvas and DOM, no game libraries)
 
 | Game | What it is |
 | --- | --- |
 | **Firewall Defender** | A network tower defense game. Place Firewalls, Scanners, Sandboxes, and Honeypots on a live network map, fire four abilities on cooldowns, and hold the core against worms, trojans, DDoS swarms, polymorphic malware, botnets, and a boss every fifth wave (Ransomware, Rootkit, Zero-day). Each threat comes with a one line field note on the real defense, and a Research Lab skill tree carries progress between runs. |
+| **Signal Hunt** | A SOC analyst game. Server logs stream past during a night shift, with real attacks hidden inside: SSH brute force, web exploits, phishing to ransomware, SQL injection, insider theft, account takeover, and a worm. Flag the suspicious lines, piece together each kill chain, and contain it before the breach is logged. Decoys punish guessing, every incident ends with a note on the real defense, and you pick an upgrade between shifts. Fully keyboard playable. |
 | **Byte Breaker** | A brick breaker with eight hand-built levels, explosive chain reactions, lasers, fireballs, and multi ball. |
 | **Cipher Memory** | Match programming symbols across three tiers, with streaks, a limited peek power, and a mode where cards trade places. Fully keyboard accessible. |
 
@@ -121,7 +122,7 @@ All personal content lives in one place, so you never have to dig through compon
 src/
 ├── art/           # Generative backdrop: GLSL shaders and the WebGL engine
 ├── apps/          # Tools (lazy loaded)
-├── games/         # Canvas games: pure rules modules, components, shared engine
+├── games/         # Games: pure rules modules, components, shared engine
 ├── components/    # Navbar, launcher, palette, buttons, cursor ring
 ├── sections/      # Page sections (Hero, Work, About, ...)
 ├── terminal/      # Pure command interpreter and terminal UI

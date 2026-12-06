@@ -41,6 +41,22 @@ export const catalog: readonly CatalogItem[] = [
     ],
   },
   {
+    id: "signalhunt",
+    kind: "game",
+    title: "Signal Hunt",
+    tag: "SOC analyst",
+    blurb:
+      "Work the night shift in a security operations center. Real attacks hide inside a live stream of server logs: flag the suspicious lines, piece together the kill chain, and contain each incident before it becomes a breach. Decoys punish guessing.",
+    tech: ["React", "Simulation loop", "Seeded tests", "a11y"],
+    highlights: [
+      "Seven attack scenarios written as real log lines",
+      "Pure simulation, tested by a perfect analyst bot",
+      "Only documentation IP ranges (RFC 5737)",
+      "Re-renders only when the world changes",
+      "Fully keyboard playable",
+    ],
+  },
+  {
     id: "bytebreaker",
     kind: "game",
     title: "Byte Breaker",

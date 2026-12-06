@@ -25,7 +25,7 @@ hooks/       Reusable React hooks.
 art/         The generative backdrop: GLSL shaders and the WebGL engine.
 components/  Shared UI (navbar, launcher, palette, buttons, cursor ring).
 sections/    Page sections, composed in App.tsx.
-games/       Canvas games. Each has a rules module (pure) and a component (rendering).
+games/       Games. Each has a rules module (pure) and a component (rendering).
 apps/        Toolkit mini apps. Thin UI over lib/ functions.
 terminal/    Pure command interpreter plus its UI.
 ```
@@ -111,6 +111,19 @@ Firewall Defender is the largest game, so it splits one step further:
 - The Research Lab save lives in localStorage, which a visitor can edit, so it is
   sanitized on load: unknown ids are dropped and points are clamped.
 
+Signal Hunt uses the same split, but renders with the DOM instead of a canvas:
+
+- `signalhunt/rules.ts` holds the attack scenarios (each a four stage kill chain written
+  as real log lines), the routine noise, the decoys, shift scaling, and the upgrades.
+  Outside addresses come only from the RFC 5737 documentation ranges.
+- `signalhunt/sim.ts` owns the World and `step(dt)`. Each incident queues its next line
+  with a due time, and the feed emits a due incident line before any noise.
+- `SignalHunt.tsx` runs `step` in the shared animation loop, but React re-renders only
+  when `world.version` changes (a new line or a flag), a few times per second.
+- The tests drive the simulation with seeded bots: a perfect analyst must clear five
+  shifts without a breach, and an idle player must lose. Together they prove every
+  shift is winnable and the attacks are real.
+
 ## Complexity cheat sheet
 
 | Operation | Naive approach | This codebase | How |
@@ -128,6 +141,8 @@ Firewall Defender is the largest game, so it splits one step further:
 | Draw the brick wall | Redraw every frame | One `drawImage` | Offscreen canvas, repainted only when dirty |
 | Draw the game background | Redraw grid lines | One `drawImage` | Cached layer |
 | Route a threat to the core | Pathfind per threat per frame | O(degree) per hop | Dijkstra once per map, then follow the distance field |
+| Pick the next log line | Scan every incident | O(active incidents), at most 3 | Due time per incident, earliest due wins |
+| Re-render the log feed | Every animation frame | Only on change | Version counter bumped by the simulation |
 | Glow on every entity | `shadowBlur` (slow) | One `drawImage` | Radial gradient sprite cached per color and size |
 | Filter skills by category | O(n) per click | O(1) | Map built once at module load |
 | Find a game or app by id | O(n) `find` | O(1) | Map index |
@@ -170,7 +185,7 @@ Firewall Defender is the largest game, so it splits one step further:
 
 - Semantic landmarks, a skip link, and labeled controls throughout.
 - Native `<dialog>` provides focus trapping and Escape to close.
-- Every interaction has a keyboard path, including the Kanban board and Cipher Memory.
+- Every interaction has a keyboard path, including the Kanban board, Cipher Memory, and Signal Hunt.
 - `prefers-reduced-motion` disables animations and the boot sequence.
 
 ## Testing
