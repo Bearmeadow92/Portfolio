@@ -10,6 +10,8 @@ export const useMatrix = () => useStore(matrixStore);
 
 /** Smoothly scrolls to a section by id. */
 export function scrollToSection(id: string) {
+  // "home" scrolls to the very top so the header sits at rest. Other sections use
+  // scrollIntoView, which respects each section's scroll-margin-top.
   if (id === "home") window.scrollTo({ top: 0, behavior: "smooth" });
   else document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 }

@@ -1,5 +1,9 @@
 /**
  * @file Per-game best score, persisted in localStorage.
+ *
+ * Scores are stored under keys like "ngt:hs:bytebreaker". The "ngt:" prefix (for
+ * NextGenTechnologist) namespaces every key this site writes, so it never collides with
+ * anything else stored for the same domain.
  */
 import { useCallback } from "react";
 import { useLocalStorage } from "./useLocalStorage";
@@ -10,6 +14,8 @@ export function useHighScore(gameId: string, lowerIsBetter = false) {
 
   const submit = useCallback(
     (score: number) => {
+      // The first score ever is always a record. Some games count moves, where a lower
+      // score is better, so the comparison flips with `lowerIsBetter`.
       const isRecord = best === null || (lowerIsBetter ? score < best : score > best);
       if (isRecord) setBest(score);
       return isRecord;

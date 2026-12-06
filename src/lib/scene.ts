@@ -15,6 +15,8 @@ export const SCENES = [
   { id: "chrome", name: "Chrome", blurb: "A machined chrome bolt, washer and nut. Sweep across to screw the nut along the thread." },
 ] as const;
 
+// Derive the union type "breach" | "glyph" | "drivetrain" | "chrome" from the array
+// itself (thanks to `as const`), so adding a scene updates the type automatically.
 export type SceneId = (typeof SCENES)[number]["id"];
 
 const STORAGE_KEY = "ngt:scene";
@@ -44,6 +46,8 @@ const sceneStore = createStore<SceneId>(typeof window === "undefined" ? "breach"
 
 /** Switches the scene, saves the choice, and notifies subscribers. O(1). */
 export function applyScene(scene: SceneId) {
+  // Writing data-scene on <html> switches every CSS variable in index.css at once, so
+  // the whole site recolors in one style recalculation.
   document.documentElement.dataset.scene = scene;
   try {
     localStorage.setItem(STORAGE_KEY, scene);
@@ -56,6 +60,7 @@ export function applyScene(scene: SceneId) {
 /** Advances to the next (or previous) scene, wrapping around. */
 export function cycleScene(step: 1 | -1 = 1) {
   const index = SCENES.findIndex((s) => s.id === sceneStore.get());
+  // Adding SCENES.length before % keeps the index positive when stepping back from 0.
   applyScene(SCENES[(index + step + SCENES.length) % SCENES.length]!.id);
 }
 

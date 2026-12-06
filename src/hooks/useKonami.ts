@@ -16,6 +16,8 @@ export function useKonami(onUnlock: () => void) {
     // Index of the next expected key. Matching is O(1) per key press.
     let progress = 0;
     const onKey = (e: KeyboardEvent) => {
+      // Normalize letters so "B" with Caps Lock still counts. Named keys like "ArrowUp"
+      // are longer than one character and are left as is.
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (key === SEQUENCE[progress]) {
         progress += 1;

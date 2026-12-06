@@ -20,6 +20,8 @@ export function Launcher() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const item = activeId ? findItem(activeId) : undefined;
+  // The lazily loaded component for the open item. The variable is capitalized because
+  // JSX treats a capitalized name as a component (<Component />).
   const Component = activeId ? registry[activeId] : undefined;
 
   // Open or close the native dialog to match the launcher store.
@@ -68,6 +70,7 @@ export function Launcher() {
           </header>
 
           <div ref={bodyRef} className="bg-bg p-4 sm:p-6 [&:fullscreen]:grid [&:fullscreen]:place-items-center">
+            {/* Suspense shows "Loading" while the item's code chunk downloads on first open. */}
             <Suspense fallback={<p className="label grid h-72 place-items-center opacity-60">Loading</p>}>
               <Component />
             </Suspense>
@@ -76,6 +79,7 @@ export function Launcher() {
           <footer className="border-t border-border px-5 py-4">
             <p className="mb-3 max-w-2xl text-sm text-muted">{item.blurb}</p>
             <div className="flex flex-wrap gap-1.5">
+              {/* Chips list the item's tech and engineering highlights from the catalog. */}
               {[...item.tech, ...item.highlights].map((t) => (
                 <span key={t} className="chip">{t}</span>
               ))}

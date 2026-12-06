@@ -1,14 +1,25 @@
 /**
  * @file Encoders, decoders, and hashing. All of it runs locally in the browser.
  * Text is converted with TextEncoder so emoji and non-Latin characters round-trip correctly.
+ *
+ * The common pitfall this avoids: btoa() only accepts characters 0 to 255, so
+ * btoa("héllo 👋") throws. The fix is to turn text into UTF-8 bytes first (TextEncoder),
+ * Base64 those bytes, and reverse the steps when decoding. Every codec here works on
+ * bytes for the same reason, so the hex and binary views show the real UTF-8 encoding.
+ *
+ * Note that none of this is encryption. Base64, hex and ROT13 hide nothing: anyone can
+ * reverse them. Hashing is one way, but it is a fingerprint, not a lock.
  */
 
 const enc = new TextEncoder();
+// fatal: true makes decoding throw on invalid UTF-8 instead of silently inserting
+// replacement characters, so the UI can say "that input is not valid".
 const dec = new TextDecoder("utf-8", { fatal: true });
 
 /** Encodes text as Base64. Goes through UTF-8 bytes first, so emoji and accents survive. O(n). */
 export function toBase64(text: string): string {
   let bin = "";
+  // Build a "binary string": one character per byte, which is the input btoa expects.
   for (const byte of enc.encode(text)) bin += String.fromCharCode(byte);
   return btoa(bin);
 }
@@ -49,6 +60,9 @@ export function fromBinaryString(bin: string): string {
 /** ROT13 is its own inverse, so one function both encodes and decodes. */
 export function rot13(text: string): string {
   return text.replace(/[a-z]/gi, (c) => {
+    // Shift each letter 13 places around the alphabet. 65 is the char code of "A" and 97
+    // of "a", so the math is done on 0..25 and wraps with % 26. Applying it twice gives
+    // back the original, since 13 + 13 = 26.
     const base = c <= "Z" ? 65 : 97;
     return String.fromCharCode(((c.charCodeAt(0) - base + 13) % 26) + base);
   });
@@ -58,6 +72,9 @@ export type HashAlgo = "SHA-1" | "SHA-256" | "SHA-384" | "SHA-512";
 
 /** Hash via the native Web Crypto API (SubtleCrypto), which is fast and constant memory. */
 export async function hash(text: string, algo: HashAlgo): Promise<string> {
+  // digest() returns raw bytes (an ArrayBuffer). Each byte is then written as two hex
+  // digits, which is the familiar form of a hash like "315f5bdb...". SHA-1 is included
+  // for comparison only: it is broken for security use (collisions are practical).
   const digest = await crypto.subtle.digest(algo, enc.encode(text));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -69,6 +86,7 @@ export const codecs: Record<Codec, { label: string; encode: (s: string) => strin
   base64: { label: "Base64", encode: toBase64, decode: fromBase64 },
   hex: { label: "Hex", encode: toHex, decode: fromHex },
   binary: { label: "Binary", encode: toBinaryString, decode: fromBinaryString },
+  // encodeURIComponent escapes everything that is not safe inside a URL query value.
   url: { label: "URL", encode: encodeURIComponent, decode: decodeURIComponent },
   rot13: { label: "ROT13", encode: rot13, decode: rot13 },
 };

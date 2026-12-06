@@ -2,6 +2,13 @@
  * @file Password analysis and generation.
  * Entropy is estimated as length * log2(poolSize), then penalized for common weaknesses.
  * Generation uses crypto.getRandomValues with rejection sampling, so there is no modulo bias.
+ *
+ * What entropy means here: if a password is `length` characters each picked from a pool
+ * of `pool` possible characters, there are pool^length possibilities. Entropy is that
+ * count in bits, log2(pool^length) = length * log2(pool). Every extra bit doubles the
+ * work for an attacker. That formula assumes random characters, which people rarely
+ * pick, so the analyzer subtracts entropy for patterns attackers try first (common
+ * passwords, repeats, keyboard runs). It is an estimate, not a guarantee.
  */
 
 export const CHARSETS = {
@@ -45,6 +52,9 @@ export function poolSize(pw: string): number {
     else if (SYMBOL_SET.has(ch)) symbol = true;
     else other = true;
   }
+  // Pool sizes: 26 letters per case, 10 digits, 33 printable ASCII symbols (including
+  // space), and a rough 100 for anything else (accents, emoji), which attackers rarely
+  // enumerate. An attacker who knows you used digits must try all 10 at every position.
   return (lower ? 26 : 0) + (upper ? 26 : 0) + (digit ? 10 : 0) + (symbol ? 33 : 0) + (other ? 100 : 0);
 }
 
@@ -64,6 +74,8 @@ export function formatCrackTime(entropyBits: number): string {
     ["million years", 1000],
     ["billion years", Infinity],
   ];
+  // Walk up the units, dividing as we go: seconds to minutes (/60), to hours (/60),
+  // to days (/24) and so on, stopping at the first unit where the number is small.
   let value = seconds;
   for (const [unit, next] of units) {
     if (value < next) {
@@ -88,9 +100,11 @@ export function analyzePassword(pw: string): PasswordReport {
   let entropy = pw.length * Math.log2(Math.max(poolSize(pw), 1));
 
   if (COMMON.has(pw.toLowerCase())) {
+    // A listed password falls in the first few guesses, whatever its length or symbols.
     entropy = Math.min(entropy, 5);
     feedback.push("This is on common password lists. Attackers try these first.");
   }
+  // (.)\1{2,} matches any character followed by two or more copies of itself.
   if (/(.)\1{2,}/.test(pw)) {
     entropy *= 0.8;
     feedback.push("Avoid repeated characters like 'aaa'.");
@@ -104,6 +118,8 @@ export function analyzePassword(pw: string): PasswordReport {
   if (!/\d/.test(pw)) feedback.push("Add some digits.");
   if (!/[^A-Za-z0-9]/.test(pw)) feedback.push("Add symbols for a big entropy boost.");
 
+  // Score bands in bits. Under 28 falls fast to an offline attack. 80 and up is far
+  // beyond any realistic brute force at the assumed 10 billion guesses per second.
   const score: PasswordReport["score"] = entropy < 28 ? 0 : entropy < 40 ? 1 : entropy < 60 ? 2 : entropy < 80 ? 3 : 4;
   const label = ["Very weak", "Weak", "Fair", "Strong", "Fortress"][score]!;
   if (score === 4) feedback.unshift("Excellent. This would take serious hardware a very long time.");
@@ -119,6 +135,9 @@ export function analyzePassword(pw: string): PasswordReport {
  * fall in the uneven tail. Expected iterations: fewer than 2.
  */
 function secureRandomInt(max: number): number {
+  // Example with max = 10: 2^32 = 4,294,967,296 is not divisible by 10, so the top
+  // 6 values would make digits 0 to 5 slightly more likely. `limit` is the largest
+  // multiple of max (4,294,967,290). Values at or above it are thrown away and redrawn.
   const limit = Math.floor(0x1_0000_0000 / max) * max;
   const buf = new Uint32Array(1);
   let x: number;
@@ -141,6 +160,7 @@ export function generatePassword(length: number, sets: CharsetKey[]): string {
   while (chars.length < length) chars.push(pool[secureRandomInt(pool.length)]!);
   // Fisher-Yates shuffle so the guaranteed characters are not always first. O(n).
   for (let i = chars.length - 1; i > 0; i--) {
+    // Swap position i with a random position from 0 to i (inclusive). Every order is equally likely.
     const j = secureRandomInt(i + 1);
     [chars[i], chars[j]] = [chars[j]!, chars[i]!];
   }

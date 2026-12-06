@@ -1,5 +1,10 @@
 /**
  * @file Scroll reveal wrapper.
+ *
+ * The animation itself is pure CSS (.reveal and .is-visible in index.css: a short fade
+ * and upward slide). This component only flips the class when the element first
+ * scrolls into view. Users who ask for reduced motion get the content with no animation,
+ * handled by a media query in the CSS.
  */
 import type { ReactNode } from "react";
 import { useInView } from "../hooks/useInView";
