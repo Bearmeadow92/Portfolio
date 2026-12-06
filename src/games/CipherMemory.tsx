@@ -24,6 +24,11 @@ const MISMATCH_MS = 750;
 const PEEK_MS = 1300;
 const PEEK_COST = 2;
 
+/**
+ * Everything about the current board in one object. Each move builds a new Round with
+ * spread syntax ({ ...round, moves }) rather than mutating it, which is how React
+ * notices the change and re-renders. Grouping it also means a reset is one setRound.
+ */
 interface Round {
   cards: Card[];
   /** Ids of the cards currently face up and unmatched (at most two). */
@@ -59,6 +64,7 @@ export default function CipherMemory() {
   const locked = useRef(false);
   /** Pending timeouts, cleared on reset and unmount so nothing fires on a stale board. */
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // Each tier keeps its own record, and `true` means fewer moves is better.
   const { best, submit } = useHighScore(`memory-${difficulty}`, true);
 
   const cfg = DIFFICULTIES[difficulty];
@@ -75,6 +81,7 @@ export default function CipherMemory() {
     timers.current.forEach(clearTimeout);
     timers.current = [];
   };
+  // Returning clearTimers from an effect with no dependencies runs it on unmount.
   useEffect(() => clearTimers, []);
 
   /** Runs `fn` after `ms`, tracked so it can be cancelled. */
@@ -94,6 +101,8 @@ export default function CipherMemory() {
   };
 
   const flip = (card: Card) => {
+    // Ignore the click while a mismatch is showing, during a peek, on a card that is
+    // already face up, or on a pair that is already solved.
     if (locked.current || peeking || round.flipped.includes(card.id) || round.matched.has(card.pairId)) return;
     setStarted(true);
     sfx.click();
@@ -109,6 +118,7 @@ export default function CipherMemory() {
     const moves = round.moves + 1;
 
     if (firstPair === card.pairId) {
+      // Copy the Set before adding: mutating the old one would hide the change from React.
       const matched = new Set(round.matched).add(card.pairId);
       const streak = round.streak + 1;
       setRound({
@@ -119,6 +129,7 @@ export default function CipherMemory() {
       sfx.hit();
       if (matched.size === cfg.pairs) {
         sfx.win();
+        // submit saves the score if it beats the best and reports whether it did.
         setRecord(submit(moves));
       }
       return;
@@ -129,6 +140,8 @@ export default function CipherMemory() {
     const pending: Round = { ...round, moves, misses, streak: 0, flipped: [round.flipped[0]!, card.id], message: "No match. Keep going." };
     setRound(pending);
     locked.current = true;
+    // `pending` is captured by this closure, so the delayed update builds on the exact
+    // board the player saw, even though React state may have been re-rendered since.
     later(() => {
       locked.current = false;
       if (cfg.scrambleEvery && misses % cfg.scrambleEvery === 0) {
@@ -191,6 +204,9 @@ export default function CipherMemory() {
               aria-label={isUp ? card.name : `Hidden card ${i + 1}`}
               className={`aspect-square [perspective:800px] ${justMoved ? "ring-2 ring-warn" : ""}`}
             >
+              {/* The 3D card flip: the inner div rotates 180 degrees on the Y axis. Front and back
+                  faces are stacked, the back pre-rotated 180 degrees, and backface-visibility:
+                  hidden hides whichever face points away. Perspective on the button adds depth. */}
               <div className={`relative h-full w-full transition-transform duration-500 [transform-style:preserve-3d] ${isUp ? "[transform:rotateY(180deg)]" : ""}`}>
                 <div className="absolute inset-0 grid place-items-center border border-border bg-surface-2 [backface-visibility:hidden] hover:border-accent">
                   <span className="font-mono text-xl text-muted/60">?</span>
