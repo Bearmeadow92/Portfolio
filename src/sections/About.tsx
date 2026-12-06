@@ -22,6 +22,11 @@ export function About() {
               <p key={paragraph}>{paragraph}</p>
             ))}
           </Reveal>
+          {/* How the site was made, stated plainly: directed by Jesse, coded with AI. */}
+          <Reveal className="mt-10 max-w-3xl border-l-2 border-accent pl-5" delay={120}>
+            <p className="label mb-2 text-accent">How this site was built</p>
+            <p className="text-muted">{profile.builtWith.long}</p>
+          </Reveal>
         </div>
 
         <p className="label pt-1 opacity-70">Path</p>

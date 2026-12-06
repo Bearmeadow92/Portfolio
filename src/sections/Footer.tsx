@@ -12,7 +12,7 @@ export function Footer() {
         <p>
           © {new Date().getFullYear()} {profile.name} / {profile.brand}
         </p>
-        <p>Hand built with React, TypeScript, and WebGL</p>
+        <p>{profile.builtWith.short}</p>
         <p title="Up, up, down, down, left, right, left, right, B, A">Now showing: {sceneName(scene)}</p>
       </div>
     </footer>

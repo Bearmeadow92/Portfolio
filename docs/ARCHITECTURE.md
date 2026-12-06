@@ -39,7 +39,7 @@ There is no state library. Three patterns cover everything:
 
 | Kind of state | Where it lives | Example |
 | --- | --- | --- |
-| Local UI state | `useState` | Form fields, the active skill filter |
+| Local UI state | `useState` | Form fields, the active tab in a tool |
 | App-wide state | A 20 line observable store + `useSyncExternalStore` | Scene, open window, mute |
 | High frequency state | Mutable refs, typed arrays, and direct DOM writes | Game worlds, cursor ring, backdrop |
 

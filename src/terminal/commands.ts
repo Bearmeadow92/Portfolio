@@ -102,6 +102,10 @@ const commands: Record<string, Command> = {
     description: "Read my story",
     run: () => ({ lines: [profile.about.lead, ...profile.about.body].map((p) => l(p)), action: { type: "navigate", target: "about" } }),
   },
+  credits: {
+    description: "How this site was built",
+    run: () => ({ lines: [l(profile.builtWith.short, "accent"), l(profile.builtWith.long)] }),
+  },
   skills: {
     description: "Show skills, optionally by category",
     usage: "skills [category]",
@@ -111,8 +115,8 @@ const commands: Record<string, Command> = {
       if (!list.length) return { lines: [l(`No skills match "${args[0]}". Try frontend, languages, security, or tools.`, "warn")] };
       return {
         lines: list.map((s) => {
-          const filled = Math.round(s.level / 10);
-          return l(`  ${s.name.padEnd(18)} ${"█".repeat(filled)}${"░".repeat(10 - filled)} ${s.level}%`, s.level >= 80 ? "good" : "text");
+          // Pad names into a column so the notes line up like a table.
+          return l(`  ${s.name.padEnd(24)} ${s.note}`);
         }),
       };
     },

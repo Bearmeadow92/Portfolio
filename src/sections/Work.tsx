@@ -15,7 +15,7 @@ import { openItem, useActiveItem } from "../lib/launcher";
 /** Tools lead, because security is the specialty. Games follow as proof of range. */
 const GROUPS = [
   { title: "Tools", note: "Everything runs in your browser. Nothing you type leaves this device.", items: itemsByKind.app, action: "Open" },
-  { title: "Games", note: "Built from scratch on canvas. No engine, no libraries.", items: itemsByKind.game, action: "Play" },
+  { title: "Games", note: "Plain canvas. No game engine, no libraries.", items: itemsByKind.game, action: "Play" },
 ] as const;
 
 /**
@@ -77,7 +77,7 @@ export function Work() {
   return (
     <section id="work" className="mx-auto max-w-[1400px] scroll-mt-20 px-5 py-28 sm:px-10">
       <SectionHeading index="01" label="Work" title="Made to be used.">
-        Four tools and three games, all handmade. Open any of them right here, no install needed.
+        Four tools and three games, designed by me and coded with AI. Open any of them right here, no install needed.
       </SectionHeading>
 
       {GROUPS.map((group) => (

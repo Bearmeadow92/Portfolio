@@ -1,6 +1,14 @@
 # NextGenTechnologist Portfolio
 
-A quiet interface over living art. This is the portfolio of Jesse, a security-minded software engineer, built from scratch with **React 19, TypeScript, Tailwind CSS v4, WebGL2, and native browser APIs**.
+A quiet interface over living art. This is the portfolio of Jesse, a cybersecurity graduate (B.S., Southern New Hampshire University, 2026) looking for software and security roles. It is built with **React 19, TypeScript, Tailwind CSS v4, WebGL2, and native browser APIs**, with no UI kit, game engine, or chart library.
+
+## How this was built (AI disclosure)
+
+I designed and directed this project, and the code was written with [Claude Code](https://claude.com/claude-code), an AI pair programmer. I want to be upfront about that.
+
+My part was the product side and the review side. I chose what to build (the four backdrop scenes, the tools, the games), the look and voice, and every change along the way. I tested each change on the live deploy previews and sent back what was not right, for example the washer on the bolt sitting on the wrong side of the nut, a sprocket that snapped back at the end of its turn, and attack lines that escaped the firewall. Every change went through a pull request with automated tests and a production build before it was merged.
+
+Because the code was AI written, it is commented heavily on purpose. Every file opens with a header explaining its job, and the tricky parts (the shaders, the game simulations, the math) explain how and why they work, so anyone reviewing the repo, me included, can follow it.
 
 The page itself is almost empty: large type, hairlines, and space. All of the color and movement comes from a generative backdrop written in GLSL that reacts to your cursor. On top of it sit four working tools, three playable games, and a real terminal.
 
@@ -50,7 +58,7 @@ Four switchable scenes, each a fragment shader written from scratch. Each scene 
 
 ## Engineering highlights
 
-These are the decisions I would want to talk about in an interview:
+The decisions most worth reading the code for:
 
 - **The art runs on the GPU.** Each scene is one fragment shader. Per frame, the CPU uploads eight uniforms and issues a single draw call, with zero allocations.
 - **Adaptive resolution.** If frames run slow, the backdrop renders at a lower internal resolution to hold the frame rate. It stops entirely when the tab is hidden or a game window is open.
@@ -100,7 +108,7 @@ Other scripts:
 All personal content lives in one place, so you never have to dig through components:
 
 - `src/data/profile.ts`: name, headline, bio, off-the-clock notes, and links (**update LinkedIn and email before deploying**)
-- `src/data/skills.ts`: skills and proficiency levels
+- `src/data/skills.ts`: skills, each with a one line note
 - `src/data/timeline.ts`: the path shown in the About section
 - `src/data/catalog.ts`: the tools and games listed in Work
 - `src/index.css`: scene palettes (search for `data-scene`)
