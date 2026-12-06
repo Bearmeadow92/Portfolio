@@ -9,6 +9,7 @@ import { Terminal } from "../terminal/Terminal";
 import { Reveal } from "../components/Reveal";
 import { SectionHeading } from "../components/SectionHeading";
 
+// Heading "04 Terminal", then the terminal itself, indented to line up with the other sections.
 export function TerminalSection() {
   return (
     <section id="terminal" className="mx-auto max-w-[1400px] scroll-mt-20 px-5 py-28 sm:px-10">

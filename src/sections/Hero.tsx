@@ -11,6 +11,11 @@ import { profile } from "../data/profile";
 import { Button } from "../components/Button";
 import { SceneTabs } from "../components/SceneSwitcher";
 
+// Pseudocode (top to bottom of the first screen):
+//   a small line: role · focus · a blinking "Open to work"
+//   the headline, one line at a time rising into view
+//   the intro (first sentence brighter) and two buttons: See the work, Say hello
+//   bottom bar: scene tabs, and the live X / Y / FPS readout
 export function Hero() {
   return (
     <section id="home" className="relative flex min-h-[100svh] flex-col px-5 pb-6 pt-28 sm:px-10">

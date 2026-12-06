@@ -18,10 +18,17 @@ export function CursorRing() {
   const ringRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
 
+  // Pseudocode:
+  //   skip entirely on touch screens and for reduced motion
+  //   on mouse move: remember the cursor as the target, and start the loop if it stopped
+  //   each frame: move the ring 18% closer to the target; stop when it has caught up
+  //   when the pointer is over something clickable: mark the ring active (CSS grows it)
+  //   when the pointer leaves the window: fade the ring out
   useEffect(() => {
     const ring = ringRef.current;
     if (!ring || reduced || !window.matchMedia("(pointer: fine)").matches) return;
 
+    // (x, y) is where the ring is drawn, (targetX, targetY) is where the cursor really is.
     let x = 0;
     let y = 0;
     let targetX = 0;

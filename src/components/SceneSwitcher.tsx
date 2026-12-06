@@ -11,6 +11,7 @@ import { pulse } from "../art/Backdrop";
 /** Compact button for the navbar: shows the current scene and steps to the next one. */
 export function SceneButton() {
   const scene = useScene();
+  // Position of the current scene, so its dot in the row of dots can be filled in.
   const index = SCENES.findIndex((s) => s.id === scene);
   return (
     <button
@@ -33,7 +34,10 @@ export function SceneButton() {
   );
 }
 
-/** Full row of scene tabs, shown at the bottom of the hero. */
+/**
+ * Full row of scene tabs, shown at the bottom of the hero.
+ * Pseudocode: one tab per scene; the current one is filled and selected; click to switch.
+ */
 export function SceneTabs() {
   const scene = useScene();
   return (

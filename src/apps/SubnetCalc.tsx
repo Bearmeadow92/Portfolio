@@ -14,12 +14,23 @@ import { CopyButton } from "../components/CopyButton";
 /** One click examples covering private, public, CGNAT, and single host ranges. */
 const PRESETS = ["192.168.1.42/24", "10.0.0.0/8", "172.16.20.5/20", "8.8.8.8/32", "100.64.3.7/10"];
 
-/** IPv4 subnet calculator for network admins, students, and anyone studying for Network+. */
+/**
+ * IPv4 subnet calculator for network admins, students, and anyone studying for Network+.
+ *
+ * Pseudocode:
+ *   input text "ip/cidr" is the only state
+ *   result = calculateSubnet(input), or null if it does not parse (input turns red)
+ *   slider moves -> rewrite just the "/cidr" part of the text
+ *   preset chip   -> replace the text
+ *   show: the results grid (copy buttons on address values), then the binary view
+ *         with network bits and host bits in different colors
+ */
 export default function SubnetCalc() {
   const [input, setInput] = useState("192.168.1.42/24");
   // Parse and calculate only when the input text changes. calculateSubnet returns null
   // for invalid input, which the UI shows as an error state.
   const result = useMemo(() => calculateSubnet(input), [input]);
+  // The prefix for the slider. While the text is invalid, the slider rests at /24.
   const cidr = result?.cidr ?? 24;
 
   /** Keeps the typed address but swaps in a new prefix length from the slider. */

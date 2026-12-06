@@ -5,6 +5,10 @@ import type { ReactNode } from "react";
 import { Reveal } from "./Reveal";
 
 /**
+ * Renders the section's number and label on the left and the big headline on the right
+ * (stacked on phones), with an optional intro paragraph under the headline. The whole
+ * block fades in on scroll through <Reveal>.
+ *
  * @param index Two digit section number, such as "03".
  * @param label Short name of the section, shown small beside the number.
  * @param title The headline.

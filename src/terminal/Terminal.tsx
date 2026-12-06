@@ -28,6 +28,7 @@ const TONE_CLASS: Record<Tone, string> = {
   warn: "text-warn",
 };
 
+// The two lines shown when the terminal first appears.
 const WELCOME: Line[] = [
   { text: "NextGenOS ngt-sh 1.0  (type 'help' to get started)", tone: "accent" },
   { text: "Try: whoami · skills security · play firewall · scene chrome · sudo hire-jesse", tone: "muted" },
@@ -60,7 +61,17 @@ export function Terminal() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [entries]);
 
-  /** Runs the typed command, records it in history, and applies any side effect. */
+  /**
+   * Runs the typed command, records it in history, and applies any side effect.
+   *
+   * Pseudocode:
+   *   result = runCommand(what was typed)                 (pure: text in, lines out)
+   *   if it was not blank: add it to history (keep the last 50)
+   *   clear the input and stop browsing history
+   *   if the command was "clear": empty the scrollback and stop
+   *   else: append "$ command" plus its output lines to the scrollback (keep about 80)
+   *   if the result asked for an action (scroll, open, scene...): perform it
+   */
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const value = input;
@@ -79,7 +90,16 @@ export function Terminal() {
     if (result.action) performAction(result.action);
   };
 
-  /** Shell style shortcuts: arrows for history, Tab to complete, Ctrl + L to clear. */
+  /**
+   * Shell style shortcuts: arrows for history, Tab to complete, Ctrl + L to clear.
+   *
+   * Pseudocode:
+   *   Up    -> show the previous command (start from the newest; stop at the oldest)
+   *   Down  -> show the next command; past the newest, return to an empty line
+   *   Tab   -> one completion: fill it in; several: print them all; none: do nothing
+   *   Ctrl+L -> clear the scrollback
+   * preventDefault stops the browser's own behavior, like Tab moving focus away.
+   */
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     // Up walks backward through history (stopping at the oldest), Down walks forward,
     // and going past the newest returns to an empty line.

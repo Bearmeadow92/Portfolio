@@ -14,6 +14,15 @@ import { SoundToggle } from "./SoundToggle";
  *
  * Games render on the `.stage` palette (always dark), so their status colors stay
  * readable no matter which scene the rest of the site is using.
+ *
+ * Pseudocode:
+ *   activeId = the open window's id from the launcher store (or null)
+ *   when it becomes set: look up its catalog entry and lazy component, showModal()
+ *   when it becomes null: close() the dialog
+ *   render: header (number, title, sound, fullscreen, close), the component inside
+ *           <Suspense> (shows "Loading" while its code downloads), and a footer with
+ *           the blurb and tech chips
+ *   Esc, the Close button, or a click on the backdrop -> closeItem()
  */
 export function Launcher() {
   const activeId = useActiveItem();
@@ -38,6 +47,7 @@ export function Launcher() {
     else void bodyRef.current?.requestFullscreen?.();
   };
 
+  // Games get the always-dark stage palette, a sound toggle, and a fullscreen button.
   const isGame = item?.kind === "game";
 
   return (

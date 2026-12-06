@@ -1,8 +1,18 @@
 /**
  * @file Maps catalog ids to lazily loaded React components (code splitting).
+ *
+ * Why: the games and tools are most of the site's code, but a visitor may never open
+ * one. Each `import()` below becomes a separate file in the build, downloaded the first
+ * time that window opens (or when the visitor hovers its row, via preload). The first
+ * page load stays small and fast.
+ *
+ * Flow when a window opens:
+ *   Launcher renders registry["firewall"] -> React.lazy calls the loader ->
+ *   the browser downloads that chunk -> <Suspense> shows "Loading" -> the game renders.
  */
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 
+// A function that downloads a module whose default export is a React component.
 type Loader = () => Promise<{ default: ComponentType }>;
 
 /** One import per game or app. Vite turns each into its own chunk, downloaded only when needed. */

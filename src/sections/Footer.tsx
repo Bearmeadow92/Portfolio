@@ -8,6 +8,8 @@
 import { profile } from "../data/profile";
 import { sceneName, useScene } from "../lib/scene";
 
+// Three short lines: copyright with the current year, the AI disclosure, and the scene
+// name (which updates live, since it reads the scene store).
 export function Footer() {
   const scene = useScene();
   return (
