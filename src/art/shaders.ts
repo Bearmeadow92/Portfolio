@@ -736,9 +736,11 @@ void main() {
   float dCam = smin(length(uv - vec2(0.0, -0.03)) - 0.05, length(uv - vec2(0.06, -0.1)) - 0.04, 0.04);
   // Air cleaner: the round cover over the carburetor, in the V.
   float dAir = length(uv - vec2(0.0, 0.165)) - 0.085;
-  // Output sprocket, turning slower than the crank through the gearbox.
+  // Output sprocket, turning at half crank speed through the gearbox. u_crank wraps every
+  // four-stroke cycle (two crank turns), so the 2:1 ratio makes the sprocket finish exactly
+  // one full turn per cycle and the loop is seamless.
   vec2 S = C + vec2(0.44, -0.08);
-  float sprAngle = angle * 0.4;
+  float sprAngle = angle * 0.5;
   float dSpr = gear(uv - S, 0.055, 15.0, sprAngle, 0.006);
   // Exhaust headers sweep down from each head into one muffler.
   // Each header is a short chain of segments; their union rounds the bends.
@@ -759,7 +761,9 @@ void main() {
   float dMuffler = sdSegment(uv, vec2(0.45, -0.565), vec2(1.05, -0.5)) - 0.042;
 
   // Drive chain from the sprocket off to the rear wheel, links moving with the gearbox.
-  float chainOff = sprAngle * 0.062;
+  // One 0.02 link per tooth: 15 links per sprocket turn, so the chain also lands back on
+  // a whole link when the cycle wraps instead of jumping.
+  float chainOff = sprAngle * (15.0 * 0.02 / (2.0 * PI));
   float chain = 0.0;
   for (int r = 0; r < 2; r++) {
     float y = S.y + (r == 0 ? 0.062 : -0.062);
