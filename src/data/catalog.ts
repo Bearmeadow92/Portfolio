@@ -15,7 +15,9 @@ export interface CatalogItem {
   /** Short category shown beside the title in the work index. */
   tag: string;
   blurb: string;
+  /** Technologies the item uses. Kept as data for the README and future detail views. */
   tech: string[];
+  /** Engineering facts about the item. Each one should be verifiable in the code. */
   highlights: string[];
 }
 
@@ -99,6 +101,8 @@ const catalogIndex: ReadonlyMap<string, CatalogItem> = new Map(catalog.map((item
 export const findItem = (id: string) => catalogIndex.get(id);
 
 /** Items of one kind, precomputed so section renders do no filtering. */
+// Two O(n) filters run once when the module loads. Afterwards the Work section reads
+// a ready made list instead of filtering on every render.
 export const itemsByKind: Record<ItemKind, readonly CatalogItem[]> = {
   game: catalog.filter((c) => c.kind === "game"),
   app: catalog.filter((c) => c.kind === "app"),

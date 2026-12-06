@@ -21,6 +21,9 @@ interface BaseProps {
   children: ReactNode;
   className?: string;
 }
+// A discriminated union on `href`: with an href the props are typed as link
+// attributes, without one as button attributes. TypeScript then rejects mixing them,
+// such as passing `type="submit"` to a link.
 type AsButton = BaseProps & ButtonHTMLAttributes<HTMLButtonElement> & { href?: undefined };
 type AsLink = BaseProps & AnchorHTMLAttributes<HTMLAnchorElement> & { href: string };
 
@@ -30,6 +33,7 @@ export function Button({ variant = "ghost", className = "", children, ...rest }:
 
   const onPointerMove = (e: PointerEvent<HTMLElement>) => {
     const el = e.currentTarget;
+    // Pointer position relative to the button's top left corner, in CSS pixels.
     const rect = el.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -37,6 +41,8 @@ export function Button({ variant = "ghost", className = "", children, ...rest }:
     el.style.setProperty("--y", `${y}px`);
     // The magnetic pull only makes sense for a mouse, and is skipped for reduced motion.
     if (e.pointerType === "mouse" && !reduced) {
+      // Offset from the button's center, scaled down by PULL, so the button leans a
+      // fraction of the way toward the cursor and springs back on leave.
       el.style.transform = `translate(${(x - rect.width / 2) * PULL}px, ${(y - rect.height / 2) * PULL}px)`;
     }
   };
@@ -59,6 +65,8 @@ export function Button({ variant = "ghost", className = "", children, ...rest }:
       </a>
     );
   }
+  // type="button" is the default so a Button inside a form never submits by accident.
+  // Passing type="submit" (as the contact form does) overrides it via the spread.
   return (
     <button type="button" {...(rest as ButtonHTMLAttributes<HTMLButtonElement>)} {...shared}>
       {children}

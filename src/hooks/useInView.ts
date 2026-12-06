@@ -15,6 +15,9 @@ export function useInView<T extends Element>(options: IntersectionObserverInit &
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // The browser calls this whenever the element enters or leaves the viewport (adjusted
+    // by any threshold or rootMargin). One observer per element is cheap: the browser
+    // does the geometry work, not JavaScript on every scroll.
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry) return;
       setInView(entry.isIntersecting);

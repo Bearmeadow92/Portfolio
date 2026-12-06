@@ -9,15 +9,21 @@ import { useCallback, useEffect, useState } from "react";
  * and the hook silently falls back to in-memory state.
  */
 export function useLocalStorage<T>(key: string, initial: T) {
+  // Lazy initializer: the function runs only on the first render, so localStorage is
+  // read once, not on every re-render.
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = window.localStorage.getItem(key);
+      // Note the cast: JSON.parse returns `any`, so data that a user edited by hand could
+      // be the wrong shape. Callers that load complex saves (like the Firewall Defender
+      // research lab) validate the value before trusting it.
       return raw === null ? initial : (JSON.parse(raw) as T);
     } catch {
       return initial;
     }
   });
 
+  // Write through: every time the value changes, save it.
   useEffect(() => {
     try {
       window.localStorage.setItem(key, JSON.stringify(value));

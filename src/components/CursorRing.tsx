@@ -30,6 +30,8 @@ export function CursorRing() {
     let running = false;
 
     const tick = () => {
+      // Exponential smoothing ("lerp"): each frame the ring covers 18% of the remaining
+      // distance to the cursor. Far away it moves fast, close in it eases gently to a stop.
       x += (targetX - x) * 0.18;
       y += (targetY - y) * 0.18;
       ring.style.transform = `translate3d(${x}px, ${y}px, 0)`;
@@ -58,8 +60,11 @@ export function CursorRing() {
     };
     // Event delegation: one listener on the document instead of one per button.
     const onOver = (e: PointerEvent) => {
+      // `pointerover` bubbles, so one document listener sees every element the pointer
+      // enters. closest() checks whether that element, or any ancestor, is clickable.
       ring.dataset.active = String(!!(e.target as Element | null)?.closest?.(INTERACTIVE));
     };
+    // Hide the ring when the pointer leaves the browser window.
     const onLeave = () => {
       ring.style.opacity = "0";
     };
@@ -76,6 +81,8 @@ export function CursorRing() {
   }, [reduced]);
 
   return (
+    // pointer-events-none lets clicks pass straight through the ring. mix-blend-difference
+    // inverts whatever is underneath, so the white ring stays visible on every scene.
     <div ref={ringRef} className="group pointer-events-none fixed left-0 top-0 z-[80] opacity-0 mix-blend-difference transition-opacity duration-300" aria-hidden>
       {/* The inner element handles size, so it can transition without fighting the transform above. */}
       <div className="-ml-4 -mt-4 h-8 w-8 rounded-full border border-white transition-transform duration-300 ease-out group-data-[active=true]:scale-[2.2] group-data-[active=true]:bg-white/20" />

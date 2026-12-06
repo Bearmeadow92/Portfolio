@@ -64,6 +64,8 @@ function readPalette(): { bg: Vec3; ink: Vec3; accent: Vec3 } {
   };
 }
 
+/** Compiles one GLSL shader. A failure throws with the driver's error log, so a typo in
+ * a shader shows the exact line instead of failing silently as a black screen. */
 function compile(gl: WebGL2RenderingContext, type: number, source: string) {
   const shader = gl.createShader(type)!;
   gl.shaderSource(shader, source);

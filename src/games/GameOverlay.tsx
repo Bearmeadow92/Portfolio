@@ -33,6 +33,8 @@ interface Props {
 
 /** Menu, pause, and game over screen layered on top of a game canvas. */
 export function GameOverlay({ phase, title, tagline, controls, score, scoreLabel = "Score", best, isRecord, onStart, onResume, children }: Props) {
+  // During play the overlay renders nothing, so the canvas underneath gets every click.
+  // autoFocus on each screen's main button lets keyboard players press Enter to go.
   if (phase === "playing" || phase === "intermission") return null;
 
   return (

@@ -10,6 +10,7 @@ export function SoundToggle() {
     <button
       onClick={() => {
         setMuted(!muted);
+        // `muted` is still the old value here, so this plays only when sound was just turned on.
         if (muted) sfx.click();
       }}
       className="label py-1 hover:text-accent"

@@ -1,6 +1,11 @@
 /**
  * @file Subnet Calculator UI.
  * All math lives in lib/subnet.ts. This file is the UI.
+ *
+ * The input is the single source of truth: a string like "192.168.1.42/24". The slider
+ * does not keep its own state, it rewrites the "/24" part of that string. Everything
+ * shown is derived from the parsed result, so the text box, slider and tables can never
+ * disagree with each other.
  */
 import { useMemo, useState } from "react";
 import { calculateSubnet } from "../lib/subnet";
@@ -12,12 +17,15 @@ const PRESETS = ["192.168.1.42/24", "10.0.0.0/8", "172.16.20.5/20", "8.8.8.8/32"
 /** IPv4 subnet calculator for network admins, students, and anyone studying for Network+. */
 export default function SubnetCalc() {
   const [input, setInput] = useState("192.168.1.42/24");
+  // Parse and calculate only when the input text changes. calculateSubnet returns null
+  // for invalid input, which the UI shows as an error state.
   const result = useMemo(() => calculateSubnet(input), [input]);
   const cidr = result?.cidr ?? 24;
 
   /** Keeps the typed address but swaps in a new prefix length from the slider. */
   const setCidr = (c: number) => setInput(`${input.split("/")[0]}/${c}`);
 
+  // Label and value pairs for the results grid, in the order a network admin reads them.
   const rows = result
     ? [
         ["Network address", result.network],
@@ -69,6 +77,7 @@ export default function SubnetCalc() {
                 <span className="text-xs text-muted">{k}</span>
                 <span className="flex items-center gap-2 font-mono text-sm">
                   {v}
+                  {/* Only values that look like IP addresses get a copy button. */}
                   {/\d+\.\d+\.\d+\.\d+/.test(v!) && <CopyButton text={v!} label="⧉" />}
                 </span>
               </div>
@@ -87,6 +96,8 @@ export default function SubnetCalc() {
 
 /** Highlights the first `cidr` bits (the network portion) of a dotted binary string. */
 function BinaryRow({ label, bits, cidr }: { label: string; bits: string; cidr: number }) {
+  // Counts real bits seen so far (the dots between octets are skipped), so the first
+  // `cidr` bits are colored as the network part and the rest as the host part.
   let count = 0;
   return (
     <div className="mt-1 whitespace-pre">

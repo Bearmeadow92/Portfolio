@@ -3,6 +3,16 @@
  *
  * Uses the native HTML5 Drag and Drop API (no library), with arrow button fallbacks
  * so every action also works from the keyboard. Tasks persist in localStorage.
+ *
+ * Data model: one flat array of tasks, each tagged with the column it lives in. Moving
+ * a card only changes its `column` field. Updates are immutable (map and filter return
+ * new arrays), which is what lets React notice the change, and useLocalStorage writes
+ * each new array back to the browser so the board survives a page reload.
+ *
+ * How drag and drop works: when a card starts dragging, its id is stored in the drag
+ * event's dataTransfer. Each column listens for dragover (calling preventDefault is
+ * what marks it as a valid drop target) and drop, where it reads the id back and moves
+ * that task into itself.
  */
 import { useMemo, useState } from "react";
 import { useLocalStorage } from "../hooks/useLocalStorage";
@@ -52,6 +62,8 @@ export default function KanbanBoard() {
     return groups;
   }, [tasks]);
 
+  // Small immutable helpers. Each one returns a new array instead of editing in place.
+  // They are O(n) in the number of tasks, which is tiny for a personal board.
   const move = (id: string, column: Column) => setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, column } : t)));
   const remove = (id: string) => setTasks((ts) => ts.filter((t) => t.id !== id));
   const cyclePriority = (id: string) => setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, priority: NEXT_PRIORITY[t.priority] } : t)));
@@ -61,6 +73,8 @@ export default function KanbanBoard() {
     e.preventDefault();
     const text = draft.trim().slice(0, 120);
     if (!text) return;
+    // React escapes text when rendering, so task text is safe to show even if someone
+    // types HTML into it. The cap just keeps one card from swallowing the board.
     setTasks((ts) => [...ts, { id: crypto.randomUUID(), text, column: "todo", priority: "med" }]);
     setDraft("");
   };
@@ -87,6 +101,7 @@ export default function KanbanBoard() {
               key={col.id}
               aria-label={col.title}
               onDragOver={(e) => {
+                // Without preventDefault the browser refuses the drop. This also highlights the column.
                 e.preventDefault();
                 setDragOver(col.id);
               }}
@@ -109,6 +124,7 @@ export default function KanbanBoard() {
                     key={t.id}
                     draggable
                     onDragStart={(e) => {
+                      // Attach this card's id to the drag, so the column it lands on knows what moved.
                       e.dataTransfer.setData("text/plain", t.id);
                       e.dataTransfer.effectAllowed = "move";
                     }}

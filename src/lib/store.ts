@@ -1,5 +1,11 @@
 /**
  * @file A minimal observable store.
+ *
+ * The observer pattern in about twenty lines: the store holds one value and a set of
+ * listener functions. `set` swaps the value and calls every listener. React connects
+ * through useSyncExternalStore, which subscribes a component and re-renders it when the
+ * value changes. Components that do not read a store never re-render because of it,
+ * which is the main advantage over putting global state in a React context.
  */
 import { useSyncExternalStore } from "react";
 
@@ -29,5 +35,7 @@ export function createStore<T>(initial: T) {
 
 /** Subscribes a component to a store. It re-renders only when the value changes. */
 export function useStore<T>(store: ReturnType<typeof createStore<T>>) {
+  // Arguments: how to subscribe, how to read the value on the client, and how to read it
+  // during server rendering (the same here, since this site only renders in the browser).
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }

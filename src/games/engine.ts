@@ -71,6 +71,10 @@ export const pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2);
  */
 export function setupCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
   const dpr = pixelRatio();
+  // A canvas has two sizes: its CSS size on the page, and its backing store (the real
+  // pixel grid). On a 2x "retina" screen a 900 px wide canvas needs 1800 real pixels, or
+  // everything looks blurry. setTransform then scales all drawing by dpr, so game code
+  // keeps working in the original 900 by 600 coordinates.
   canvas.width = width * dpr;
   canvas.height = height * dpr;
   const ctx = canvas.getContext("2d")!;
@@ -96,6 +100,8 @@ export function createLayer(width: number, height: number, paint: (ctx: CanvasRe
 export function toLocal(canvas: HTMLCanvasElement, e: { clientX: number; clientY: number }, width: number, height: number) {
   const rect = canvas.getBoundingClientRect();
   return {
+    // The canvas may be stretched or shrunk by CSS (for example on a phone), so the
+    // pointer position is converted to a 0..1 fraction of the element, then to game units.
     x: ((e.clientX - rect.left) / rect.width) * width,
     y: ((e.clientY - rect.top) / rect.height) * height,
   };
@@ -108,6 +114,8 @@ export function drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number, co
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = 0; x <= w; x += size) {
+    // The half pixel offset centers a 1 px line on a pixel instead of between two,
+    // so it renders crisp rather than as a blurry 2 px gray line.
     ctx.moveTo(x + 0.5, 0);
     ctx.lineTo(x + 0.5, h);
   }
@@ -153,11 +161,16 @@ export function useGameLoop(callback: (dt: number) => void, running: boolean) {
     cb.current = callback;
   });
 
+  // The "latest callback ref" pattern: the ref always points at the newest callback
+  // (updated after every render), while the loop effect below depends only on
+  // `running`. The loop therefore sees fresh state without being torn down and restarted.
   useEffect(() => {
     if (!running) return;
     let raf = 0;
     let last = performance.now();
     const frame = (t: number) => {
+      // Delta time: seconds since the last frame. Movement is written as speed * dt, so a
+      // game runs at the same speed on a 60 Hz laptop and a 144 Hz monitor.
       const dt = Math.min((t - last) / 1000, 1 / 20);
       last = t;
       cb.current(dt);
@@ -244,6 +257,8 @@ export class ParticlePool {
   /** Advances every particle and recycles the dead ones. */
   update(dt: number) {
     // Frame-rate independent drag: 0.96 per frame at 60fps.
+    // Multiplying by 0.96 every frame would slow particles more on faster screens.
+    // Raising it to (dt * 60) gives the same slowdown per second at any frame rate.
     const drag = Math.pow(0.96, dt * 60);
     for (let i = this.count - 1; i >= 0; i--) {
       this.life[i]! -= dt;
@@ -333,6 +348,8 @@ export function drawPopups(ctx: CanvasRenderingContext2D, list: Popup[]) {
  * Safe to call while iterating backwards.
  */
 export function swapRemove<T>(list: T[], index: number) {
+  // Example: removing index 1 from [a, b, c, d] pops d and writes it over b, giving
+  // [a, d, c]. One write instead of shifting every later element down one place.
   const last = list.pop()!;
   if (index < list.length) list[index] = last;
 }

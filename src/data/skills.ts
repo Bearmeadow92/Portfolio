@@ -1,8 +1,10 @@
 /**
  * @file Skills shown in the Skills section and the terminal `skills` command.
  *
- * Levels are honest self assessments. To add a skill, append to `skills`. The
- * category index below updates automatically.
+ * There are deliberately no proficiency scores. Numbers like "React 88%" are made up
+ * on most portfolios, so each skill gets one plain line of context instead: where it
+ * was learned or how it is used. To add a skill, append to `skills`. The category
+ * index below updates automatically.
  */
 
 export type SkillCategory = "Frontend" | "Languages" | "Security" | "Tools";
@@ -10,41 +12,39 @@ export type SkillCategory = "Frontend" | "Languages" | "Security" | "Tools";
 export interface Skill {
   name: string;
   category: SkillCategory;
-  /** Self-assessed proficiency from 0 to 100. */
-  level: number;
-  /** One line of evidence or context. */
+  /** One honest line of context: where this was learned or how it is used. */
   note: string;
 }
 
 export const skills: readonly Skill[] = [
-  { name: "React", category: "Frontend", level: 88, note: "Hooks, context, lazy loading, custom hooks, performance tuning." },
-  { name: "TypeScript", category: "Languages", level: 84, note: "Strict mode everywhere. Types are free documentation." },
-  { name: "HTML5", category: "Frontend", level: 92, note: "Canvas, dialog, drag and drop, Web Audio, semantic markup." },
-  { name: "CSS / Tailwind", category: "Frontend", level: 86, note: "Design tokens, theming with CSS variables, responsive layouts." },
-  { name: "Astro", category: "Frontend", level: 72, note: "Content-driven sites and blogs with islands architecture." },
-  { name: "JavaScript", category: "Languages", level: 90, note: "The language of the web, from DOM to game loops." },
-  { name: "Python", category: "Languages", level: 82, note: "Automation, scripting, security tooling, data wrangling." },
-  { name: "Java", category: "Languages", level: 74, note: "OOP fundamentals, data structures, and algorithms." },
-  { name: "Rust", category: "Languages", level: 58, note: "Ownership, borrowing, and fearless concurrency. Still leveling up." },
-  { name: "C++", category: "Languages", level: 62, note: "Memory management and performance-minded code." },
-  { name: "PowerShell", category: "Tools", level: 78, note: "Windows administration and IT automation." },
-  { name: "Git / GitHub", category: "Tools", level: 85, note: "Branching, pull requests, code review, CI with Actions." },
-  { name: "Netlify / CI", category: "Tools", level: 76, note: "Automated builds, deploy previews, forms, and headers." },
-  { name: "Network Security", category: "Security", level: 80, note: "Subnetting, firewalls, traffic analysis, Wireshark." },
-  { name: "Secure Coding", category: "Security", level: 83, note: "OWASP Top 10, input validation, CSP, least privilege." },
-  { name: "Cryptography", category: "Security", level: 70, note: "Hashing, encoding, entropy, and the Web Crypto API." },
-  { name: "Linux", category: "Tools", level: 79, note: "Bash, permissions, services, and hardening." },
+  { name: "React", category: "Frontend", note: "The UI library this site is built on." },
+  { name: "HTML5", category: "Frontend", note: "Semantic markup, canvas, and dialog." },
+  { name: "CSS / Tailwind", category: "Frontend", note: "Theming with CSS variables and responsive layouts." },
+  { name: "Astro", category: "Frontend", note: "Static, content first sites." },
+  { name: "Python", category: "Languages", note: "Scripting and automation." },
+  { name: "JavaScript / TypeScript", category: "Languages", note: "The languages this site is written in." },
+  { name: "Java", category: "Languages", note: "Object oriented programming and data structures." },
+  { name: "C++", category: "Languages", note: "Memory management and lower level code." },
+  { name: "Rust", category: "Languages", note: "Learning now: ownership and borrowing." },
+  { name: "Network Security", category: "Security", note: "Subnetting, firewalls, and traffic analysis." },
+  { name: "Secure Coding", category: "Security", note: "Input validation, least privilege, OWASP Top 10." },
+  { name: "Cryptography", category: "Security", note: "Hashing, encoding, and entropy." },
+  { name: "Linux", category: "Tools", note: "Home lab servers, permissions, and services." },
+  { name: "PowerShell", category: "Tools", note: "Windows administration and IT automation." },
+  { name: "Git / GitHub", category: "Tools", note: "Branches, pull requests, and CI on this repo." },
+  { name: "Netlify", category: "Tools", note: "Deploys, previews, forms, and security headers." },
 ];
 
 export const skillCategories: readonly SkillCategory[] = ["Frontend", "Languages", "Security", "Tools"];
 
 /**
  * Skills grouped by category, built once at module load in a single O(n) pass.
- * Filtering the grid by category is then an O(1) Map lookup instead of an O(n)
- * `filter` on every click.
+ * Rendering a column is then an O(1) Map lookup instead of an O(n) `filter` per render.
  */
 export const skillsByCategory: ReadonlyMap<SkillCategory, readonly Skill[]> = (() => {
+  // Start every category with an empty list so a category with no skills still renders.
   const index = new Map<SkillCategory, Skill[]>(skillCategories.map((c) => [c, []]));
+  // The non-null assertion is safe: every category was seeded on the line above.
   for (const skill of skills) index.get(skill.category)!.push(skill);
   return index;
 })();

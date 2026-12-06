@@ -3,6 +3,14 @@
  *
  * Ranking cost is O(a * L) per keystroke for a actions with labels of length L
  * (about 25 short strings), which is far below one millisecond.
+ *
+ * The palette is a native <dialog> opened with showModal(). The browser then provides
+ * the hard accessibility parts for free: focus is trapped inside, Esc closes it, and the
+ * rest of the page becomes inert. React state (`open`) is the source of truth, and an
+ * effect keeps the real dialog element in step with it.
+ *
+ * The list follows the ARIA combobox pattern: focus stays in the text box while the
+ * arrow keys move a highlighted option, announced via aria-activedescendant.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { catalog } from "../data/catalog";
@@ -72,6 +80,9 @@ export function CommandPalette() {
   // Rank by fuzzy score; with an empty query keep the natural order.
   const results = useMemo(() => {
     if (!query.trim()) return ACTIONS;
+    // Score each action against both its label and its group (a group match counts a
+    // bit less), drop non-matches (score below 0), and sort best first. O(a log a) sort
+    // on about 25 items.
     return ACTIONS.map((a) => ({ a, s: Math.max(fuzzyScore(query, a.label), fuzzyScore(query, a.group) - 4) }))
       .filter((r) => r.s >= 0)
       .sort((x, y) => y.s - x.s)
@@ -91,6 +102,8 @@ export function CommandPalette() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // The modulo math wraps the highlight around: Down on the last row goes to the top,
+    // Up on the first row goes to the bottom. Math.max avoids dividing by zero.
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setActive((i) => (i + 1) % Math.max(results.length, 1));
@@ -107,6 +120,7 @@ export function CommandPalette() {
     <dialog
       ref={dialogRef}
       onClose={() => setOpen(false)}
+      // A click on the dim backdrop (the dialog element itself, not its content) closes it.
       onClick={(e) => e.target === e.currentTarget && setOpen(false)}
       className="mx-auto mt-[12vh] w-[min(600px,calc(100vw-1.5rem))] border border-text bg-bg p-0 text-text"
       aria-label="Command palette"
@@ -155,4 +169,5 @@ export function CommandPalette() {
 }
 
 /** Opens the palette from anywhere, such as a navbar button. */
+// A DOM custom event keeps callers decoupled: they do not need a ref or a context.
 export const openPalette = () => window.dispatchEvent(new Event("ngt:palette"));

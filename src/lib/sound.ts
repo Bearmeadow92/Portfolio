@@ -2,11 +2,19 @@
  * @file Tiny synthesizer built on the Web Audio API.
  * No audio files are downloaded: every sound effect is generated from oscillators,
  * which keeps the bundle small and shows off a lesser-known HTML5 API.
+ *
+ * How a sound is made: Web Audio builds a little signal graph, like patching cables on
+ * a synth. An OscillatorNode generates a raw waveform at a pitch (square sounds buzzy
+ * and retro, triangle soft, sawtooth harsh). It feeds a GainNode, a volume knob that is
+ * automated over time to shape the note, which feeds the speakers (ac.destination).
+ * Chords and jingles are just several notes started a few milliseconds apart.
  */
 import { useSyncExternalStore } from "react";
 
 type Wave = OscillatorType;
 
+// One shared AudioContext for the whole site. Creating one per sound would leak audio
+// resources, and browsers cap how many can exist.
 let ctx: AudioContext | null = null;
 let muted = readMuted();
 const listeners = new Set<() => void>();
@@ -45,9 +53,13 @@ function tone(freq: number, duration: number, wave: Wave = "square", volume = 0.
     osc.frequency.setValueAtTime(freq, now);
     if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
     // Quick attack and exponential decay avoid clicks.
+    // Exponential ramps cannot start or end at exactly 0 (log of zero), so near silence
+    // is 0.0001. 10 ms to reach full volume, then a decay to silence by the end.
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(volume, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    // Wire the graph: oscillator -> volume envelope -> speakers. Nodes are single use:
+    // after stop() the browser garbage collects them, so nothing needs cleaning up.
     osc.connect(gain).connect(ac.destination);
     osc.start(now);
     osc.stop(now + duration + 0.02);
@@ -64,6 +76,7 @@ export const sfx = {
   bounce: () => tone(440, 0.06, "triangle", 0.07),
   bad: () => tone(160, 0.3, "sawtooth", 0.06, 60),
   power: () => {
+    // C5, E5, G5: a rising major arpeggio. Frequencies are in hertz.
     tone(523, 0.08, "square", 0.04);
     setTimeout(() => tone(659, 0.08, "square", 0.04), 80);
     setTimeout(() => tone(784, 0.14, "square", 0.04), 160);

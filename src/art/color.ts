@@ -18,6 +18,9 @@ export function hexToVec3(input: string): Vec3 {
   // Short forms double each digit: "f43" -> "ff4433", "f43a" -> "ff4433aa".
   if (hex.length === 3 || hex.length === 4) hex = [...hex].map((c) => c + c).join("");
   if (!/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex)) return [0, 0, 0];
+  // Read the six hex digits as one 24-bit integer (0xRRGGBB), then pull each channel out
+  // with a bit shift and a mask: >> 16 moves red to the bottom byte, & 255 keeps 8 bits.
+  // Dividing by 255 converts 0..255 into the 0..1 range GLSL expects.
   const n = parseInt(hex.slice(0, 6), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }

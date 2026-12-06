@@ -57,6 +57,9 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyConfig> = {
  * Fisher-Yates shuffle. O(n), unbiased, and returns a new array.
  * @param rng Injectable random source so tests can be deterministic.
  */
+// How Fisher-Yates works: walk from the last element to the first, and swap each one
+// with a random element at or before it. Every one of the n! orderings is equally
+// likely. The popular shortcut, sort(() => Math.random() - 0.5), is biased.
 export function shuffle<T>(input: readonly T[], rng: () => number = Math.random): T[] {
   const arr = [...input];
   for (let i = arr.length - 1; i > 0; i--) {
@@ -69,6 +72,8 @@ export function shuffle<T>(input: readonly T[], rng: () => number = Math.random)
 /** Deals a shuffled board with `pairs` random symbols, two cards each. O(n). */
 export function deal(pairs: number, rng: () => number = Math.random): Card[] {
   const chosen = shuffle(SYMBOLS, rng).slice(0, pairs);
+  // Ids are pairId * 2 and pairId * 2 + 1, so the two cards of a pair differ only in the
+  // lowest bit. That is why `id >> 1` (drop the lowest bit) gives back the pairId.
   const cards = chosen.flatMap((symbol, pairId) => [
     { ...symbol, pairId, id: pairId * 2 },
     { ...symbol, pairId, id: pairId * 2 + 1 },
@@ -84,6 +89,7 @@ export function deal(pairs: number, rng: () => number = Math.random): Card[] {
  *          and an empty list when fewer than two cards are eligible.
  */
 export function scramble(cards: readonly Card[], matched: ReadonlySet<number>, rng: () => number = Math.random): { cards: Card[]; moved: number[] } {
+  // Board positions of every card that is still face down and unsolved.
   const open: number[] = [];
   cards.forEach((card, index) => {
     if (!matched.has(card.pairId)) open.push(index);
@@ -91,6 +97,8 @@ export function scramble(cards: readonly Card[], matched: ReadonlySet<number>, r
   if (open.length < 2) return { cards: [...cards], moved: [] };
 
   const a = open[Math.floor(rng() * open.length)]!;
+  // Pick b from all but the last slot. If it collides with a, use the last slot instead.
+  // That always gives two different positions in one step, with no retry loop.
   let b = open[Math.floor(rng() * (open.length - 1))]!;
   if (b === a) b = open[open.length - 1]!; // Guarantees two different positions without a retry loop.
 

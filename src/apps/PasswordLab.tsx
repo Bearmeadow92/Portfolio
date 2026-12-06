@@ -1,6 +1,12 @@
 /**
  * @file Password Lab: strength analyzer and secure generator.
  * All logic lives in lib/password.ts. This file is the UI.
+ *
+ * Top half: type (or generate) a password and see its estimated entropy, crack time and
+ * tips update live. Bottom half: a generator that uses crypto.getRandomValues, the
+ * browser's cryptographically secure random source, not Math.random (which is
+ * predictable and must never be used for secrets). The password never leaves the page:
+ * there is no network call anywhere in this tool.
  */
 import { useMemo, useState } from "react";
 import { analyzePassword, generatePassword, type CharsetKey } from "../lib/password";
@@ -14,6 +20,7 @@ const BAR_COLORS = ["bg-bad", "bg-bad", "bg-warn", "bg-good", "bg-accent"];
 /** Password strength analyzer and cryptographically secure generator. Nothing leaves the browser. */
 export default function PasswordLab() {
   const [password, setPassword] = useState("");
+  // Whether the input shows the password as plain text or as dots.
   const [visible, setVisible] = useState(false);
   const [length, setLength] = useState(18);
   const [sets, setSets] = useState<CharsetKey[]>(["lower", "upper", "digits", "symbols"]);
@@ -23,6 +30,8 @@ export default function PasswordLab() {
 
   /** Adds or removes a character set from the generator options. */
   const toggleSet = (key: CharsetKey) =>
+    // Functional update (prev => next) so rapid clicks always build on the latest list.
+    // A plain array is fine here: there are only four sets, so includes() is effectively O(1).
     setSets((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
 
   return (
@@ -50,6 +59,8 @@ export default function PasswordLab() {
       </div>
 
       <div>
+        {/* Five segment meter. Segments up to the score light up in the score's color. It is
+            aria-hidden because the same information is spoken through the text labels below. */}
         <div className="flex gap-1" aria-hidden>
           {[0, 1, 2, 3, 4].map((i) => (
             <div key={i} className={`h-2 flex-1 transition-colors duration-300 ${password && i <= report.score ? BAR_COLORS[report.score] : "bg-border"}`} />
@@ -66,6 +77,8 @@ export default function PasswordLab() {
             <div className="truncate text-base text-text" title={report.crackTime}>{report.crackTime}</div>to crack
           </div>
         </div>
+        {/* aria-live="polite" makes screen readers announce new tips after the user pauses
+            typing, without interrupting them mid word. */}
         <ul className="mt-3 space-y-1 text-sm text-muted" aria-live="polite">
           {report.feedback.slice(0, 4).map((f) => (
             <li key={f}>

@@ -26,6 +26,8 @@ export function Hero() {
           </span>
         </p>
 
+        {/* Each headline line rises into view in turn. The outer span clips (overflow hidden)
+            and the inner span slides up, staggered by the --delay CSS variable set per line. */}
         <h1 className="display text-[clamp(2.75rem,7.8vw,8.5rem)]">
           {profile.headline.map((line, i) => (
             <span key={line} className="rise">
@@ -36,6 +38,7 @@ export function Hero() {
 
         <div className="mt-10 grid gap-8 md:grid-cols-[minmax(0,30rem)_1fr] md:items-end">
           <p className="text-lg leading-relaxed text-muted sm:text-xl">
+            {/* The intro's first sentence is shown brighter than the rest, so it reads first. */}
             <span className="text-text">{profile.intro.split(".")[0]}.</span>
             {profile.intro.slice(profile.intro.indexOf(".") + 1)}
           </p>
@@ -50,6 +53,8 @@ export function Hero() {
 
       <div className="mx-auto mt-14 grid w-full max-w-[1400px] gap-4 border-t border-border pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
         <SceneTabs />
+        {/* Placeholder text only. Backdrop.tsx finds this element by its data-telemetry
+            attribute and rewrites its text a few times per second, without React. */}
         <p className="label hidden whitespace-pre text-muted sm:block" data-telemetry aria-hidden>
           X 0000  Y 0000   -- FPS
         </p>

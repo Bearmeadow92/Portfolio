@@ -81,12 +81,14 @@ export const levelName = (level: number) => LEVELS[(level - 1) % LEVELS.length]!
  */
 export function buildGrid(level: number): { grid: Grid; breakable: number } {
   const layout = LEVELS[(level - 1) % LEVELS.length]!.rows;
+  // Level 9 replays layout 1 with +1 hit point on every brick, level 17 with +2, and so on.
   const bonusHp = Math.floor((level - 1) / LEVELS.length);
   const grid: Grid = new Array<Brick | null>(ROWS * COLS).fill(null);
   let breakable = 0;
 
   for (let row = 0; row < ROWS; row++) {
     for (let col = 0; col < COLS; col++) {
+      // Missing rows or short strings read as empty, so a typo in a layout cannot crash the game.
       const ch = layout[row]?.[col] ?? ".";
       let brick: Brick | null = null;
       if (ch === "#") brick = { type: "steel", hp: Infinity, maxHp: Infinity, row };
@@ -112,6 +114,7 @@ export function neighbors(index: number): number[] {
       if (dr === 0 && dc === 0) continue;
       const r = row + dr;
       const c = col + dc;
+      // Bounds check, so bricks on an edge do not wrap around to the other side of the board.
       if (r >= 0 && r < ROWS && c >= 0 && c < COLS) out.push(r * COLS + c);
     }
   }
@@ -136,10 +139,13 @@ export function detonate(grid: Grid, start: number): { index: number; brick: Bri
     if (!brick) continue;
     grid[index] = null;
     destroyed.push({ index, brick });
+    // Only explosive bricks spread the blast. Their neighbors are pushed onto the stack,
+    // and any neighbor that is also explosive pushes its own neighbors, and so on.
     if (brick.type === "explosive") stack.push(...neighbors(index));
   }
   return destroyed;
 }
 
 /** Score multiplier for consecutive brick hits without touching the paddle. */
+// x1 for the first 3 bricks, x2 from the 4th, x3 from the 8th, capped at x6.
 export const chainMultiplier = (chain: number) => Math.min(1 + Math.floor(chain / 4), 6);

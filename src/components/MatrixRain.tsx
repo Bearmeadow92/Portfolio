@@ -1,5 +1,11 @@
 /**
  * @file Full screen "digital rain" easter egg, drawn on canvas.
+ *
+ * How the effect works: the screen is split into 16 px columns, and each column has one
+ * "drop" that remembers which row it is on. Every tick, each drop draws one random glyph
+ * at its row and moves down a row. Instead of clearing the canvas, each tick paints a
+ * nearly transparent black rectangle over everything, so older glyphs fade out gradually
+ * and leave the classic trailing streaks. Cost per tick is O(columns).
  */
 import { useEffect, useRef } from "react";
 import { setMatrix, useMatrix } from "../lib/effects";
@@ -22,15 +28,19 @@ export function MatrixRain() {
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
     // One "drop" per column, each holding its current row.
+    // Negative starting rows stagger the columns, so drops enter the screen at different times.
     const drops = Array.from({ length: Math.ceil(canvas.width / size) }, () => Math.random() * -50);
     let raf = 0;
     let last = 0;
     sfx.power();
 
+    // The animation loop. requestAnimationFrame passes a high resolution timestamp `t`,
+    // which is used to throttle drawing to one tick every 45 ms.
     const draw = (t: number) => {
       raf = requestAnimationFrame(draw);
       if (t - last < 45) return; // About 22 fps reads as more "retro".
       last = t;
+      // Fade the previous frame slightly instead of clearing it. This creates the trails.
       ctx.fillStyle = "rgba(0, 0, 0, 0.08)";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.font = `${size}px 'Geist Mono', monospace`;
@@ -38,11 +48,15 @@ export function MatrixRain() {
         const ch = GLYPHS[Math.floor(Math.random() * GLYPHS.length)]!;
         ctx.fillStyle = Math.random() > 0.95 ? "#ffffff" : color;
         ctx.fillText(ch, col * size, row * size);
+        // Once a drop falls past the bottom, it restarts at the top at a random moment, so the
+        // columns drift out of step with each other.
         drops[col] = row * size > canvas.height && Math.random() > 0.975 ? 0 : row + 1;
       });
     };
     raf = requestAnimationFrame(draw);
 
+    // End the effect after 9 seconds or on any key press. The cleanup function below cancels
+    // the loop, the timer and the listener, so nothing keeps running after it closes.
     const stop = () => setMatrix(false);
     const timer = setTimeout(stop, 9000);
     window.addEventListener("keydown", stop);

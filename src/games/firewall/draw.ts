@@ -49,6 +49,7 @@ function glowSprite(color: string, radius: number): HTMLCanvasElement {
 function glow(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, radius: number, alpha = 1) {
   const r = Math.max(4, Math.round(radius));
   ctx.globalAlpha = alpha;
+  // Radius is rounded so similar sizes share one cached sprite instead of filling the cache.
   ctx.drawImage(glowSprite(color, r), x - r, y - r);
   ctx.globalAlpha = 1;
 }
@@ -133,6 +134,8 @@ export function paintBackground(graph: Graph, p: Palette): HTMLCanvasElement {
 
 /** Crack lines across the core, generated once. More appear as integrity drops. */
 const CRACKS: number[][] = (() => {
+  // A fixed seed means the cracks look the same every game. Each crack is a short
+  // random walk: start near the center, then take four 7 px steps, turning a little each time.
   const rng = mulberry32(99);
   return Array.from({ length: 9 }, () => {
     const a = rng() * Math.PI * 2;
@@ -631,6 +634,8 @@ const ABILITY_W = 96;
 
 /** Hit test for the HUD bar. Shared with the input handler so layout lives in one place. */
 export function barHit(x: number, y: number): { type: "tower"; kind: TowerKind } | { type: "ability"; kind: AbilityKind } | null {
+  // Same math the HUD uses to lay out the buttons: towers fill from the left edge,
+  // abilities fill from the right edge. Returns null for a click anywhere else.
   if (y < BAR_Y || y > BAR_Y + BAR_H) return null;
   for (let i = 0; i < TOWER_ORDER.length; i++) {
     const bx = 12 + i * (TOWER_W + GAP);
@@ -648,6 +653,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.rect(x, y, w, h);
 }
 
+/** Greedy word wrap: keep adding words until the measured line would be too wide. */
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const words = text.split(" ");
   const lines: string[] = [];
@@ -852,6 +858,8 @@ function drawHud(ctx: CanvasRenderingContext2D, w: World, p: Palette, t: number)
 /** Draws one complete frame of the game. */
 export function drawFrame(ctx: CanvasRenderingContext2D, w: World, p: Palette, background: HTMLCanvasElement, t: number) {
   ctx.save();
+  // Draw order is back to front, like a painter: background, previews, towers, enemies,
+  // beams, effects, then the HUD on top. Screen shake is a random offset of the whole frame.
   if (w.shake > 0) ctx.translate((Math.random() - 0.5) * w.shake, (Math.random() - 0.5) * w.shake);
   ctx.drawImage(background, 0, 0, W, H);
 

@@ -1,5 +1,9 @@
 /**
  * @file Section wrapper around the interactive terminal.
+ *
+ * Only layout lives here. The terminal UI is src/terminal/Terminal.tsx, and the command
+ * interpreter it runs is the pure module src/terminal/commands.ts. Keeping the
+ * interpreter free of React and the DOM is what makes it easy to unit test.
  */
 import { Terminal } from "../terminal/Terminal";
 import { Reveal } from "../components/Reveal";

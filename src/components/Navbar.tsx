@@ -1,6 +1,14 @@
 /**
  * @file Fixed top navigation: section links with scrollspy, a scroll progress line,
  * the scene switcher, and a collapsible menu for small screens.
+ *
+ * "Scrollspy" means the link for the section currently on screen is highlighted. The
+ * useActiveSection hook does that with an IntersectionObserver, which the browser runs
+ * off the main thread, instead of measuring every section on every scroll event.
+ *
+ * Links are plain #anchors, so they work without JavaScript, and the CSS rule
+ * `scroll-behavior: smooth` animates the jump. Each section has a scroll-margin-top
+ * (Tailwind `scroll-mt-20`) so the fixed header never covers its heading.
  */
 import { useEffect, useRef, useState } from "react";
 import { profile } from "../data/profile";
@@ -24,6 +32,7 @@ export function Navbar() {
   const active = useActiveSection(SECTION_IDS);
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // The thin accent line under the header that grows as you scroll down the page.
   const progressRef = useRef<HTMLDivElement>(null);
 
   /**
@@ -38,6 +47,8 @@ export function Navbar() {
   useEffect(() => {
     let ticking = false;
     const update = () => {
+      // Progress is how far down the page we are, from 0 at the top to 1 at the bottom.
+      // The line is scaled with transform: scaleX, which the GPU handles without re-layout.
       const max = document.documentElement.scrollHeight - window.innerHeight;
       const progress = max > 0 ? window.scrollY / max : 0;
       if (progressRef.current) progressRef.current.style.transform = `scaleX(${progress})`;
@@ -45,10 +56,13 @@ export function Navbar() {
       ticking = false;
     };
     const onScroll = () => {
+      // rAF throttle: scroll can fire many times per frame, but at most one update is
+      // queued until the next frame paints.
       if (ticking) return;
       ticking = true;
       requestAnimationFrame(update);
     };
+    // Run once on mount, so a page reloaded halfway down starts with the right state.
     update();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -65,6 +79,7 @@ export function Navbar() {
         <ul className="ml-auto hidden items-center gap-7 lg:flex">
           {LINKS.map((l) => (
             <li key={l.id}>
+              {/* aria-current tells assistive tech which link matches the section in view. */}
               <a href={`#${l.id}`} aria-current={active === l.id ? "true" : undefined} className={`label link py-1 ${active === l.id ? "text-accent" : ""}`}>
                 {l.label}
               </a>
@@ -80,6 +95,8 @@ export function Navbar() {
           <button onClick={openPalette} className="label hidden py-1 hover:text-accent md:inline" title="Open the command palette">
             Ctrl K
           </button>
+          {/* Small screens: a Menu button toggles the link list. aria-expanded and
+              aria-controls tell screen readers what it opens and whether it is open. */}
           <button className="label py-1 lg:hidden" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-controls="mobile-menu">
             {menuOpen ? "Close" : "Menu"}
           </button>
