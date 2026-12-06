@@ -1,6 +1,6 @@
 # NextGenTechnologist Portfolio
 
-A quiet interface over living art. This is the portfolio of Jesse, a cybersecurity graduate (B.S., Southern New Hampshire University, 2026) looking for software and security roles. It is built with **React 19, TypeScript, Tailwind CSS v4, WebGL2, and native browser APIs**, with no UI kit, game engine, or chart library.
+A quiet interface over living art. This is the portfolio of Jesse, a cybersecurity graduate (B.S., Southern New Hampshire University, 2026) looking for software, security, and full stack roles. It is built with **React 19, TypeScript, Tailwind CSS v4, WebGL2, and native browser APIs**, with no UI kit, game engine, or chart library.
 
 ## How this was built (AI disclosure)
 

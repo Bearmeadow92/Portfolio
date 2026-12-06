@@ -26,19 +26,18 @@ export const profile = {
   },
   about: {
     /** Set large, so keep it to a sentence or two. */
-    lead: "I learned tech the hard way, one broken lab at a time. Now I want to build software with security baked in from the first line, and pass along what I learn.",
+    lead: "My path into tech started in the classroom, and I have kept building ever since. I want to make software that is secure from the first line, and help the next person find their way in.",
     body: [
-      "It started in my home lab. I spun up servers, broke them, read the logs, and rebuilt them until the pieces made sense. That habit of digging until I truly understand something stuck with me, and it shapes how I approach every problem.",
-      "I earned my B.S. in Cybersecurity from Southern New Hampshire University in May 2026. I think about how software can fail before it ships, so the people using it never have to. Validate the input, limit the access, plan for the bad day.",
-      "The part I care about most is people. I love helping folks who are just starting out, whether that is untangling a lab, a bug, or a career question. The best thing you can do with a hard won lesson is hand it forward.",
+      "It started with my B.S. in Cybersecurity at Southern New Hampshire University, which I finished in May 2026. The coursework taught me the fundamentals, and it also taught me a habit I still lean on. Dig until you truly understand how something works, then ask how it could break.",
+      "Right now I am job hunting full time and still learning every day. My home lab keeps my skills sharp between applications. Whatever I build, I think about how it could fail before it ships, so the people using it never have to. Validate the input, limit the access, plan for the bad day.",
+      "The part I care about most is people. I love helping folks who are just starting out, whether that is a confusing lab, a stubborn bug, or a career question. Getting into tech is a lot less scary when someone has your back, and I want to be that person.",
     ],
   },
   /** Life outside of work. Short, true, and specific beats long and polished. */
   offTheClock: [
-    { title: "Home lab", note: "Where I learn by breaking things on purpose, then fixing them properly." },
-    { title: "Games", note: "I play them and take them apart to see how they tick. The arcade on this site grew from that." },
-    { title: "Wrenching", note: "Engines taught me patience. Understand the whole system first, then pick up the wrench." },
-    { title: "Helping others", note: "Getting someone unstuck on their first lab or first bug is one of my favorite things." },
+    { title: "Home lab", note: "My practice space. I build things, break them on purpose, and fix them properly." },
+    { title: "Games", note: "I play them and love taking them apart to see how they tick. The arcade on this site grew from that." },
+    { title: "Helping others", note: "Getting someone unstuck on their first lab, first bug, or first job search is one of my favorite things." },
   ],
   /**
    * How the site was made. Shown in About, the footer, and the terminal (`credits`).

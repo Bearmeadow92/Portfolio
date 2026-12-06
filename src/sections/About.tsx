@@ -59,7 +59,7 @@ export function About() {
 
         <p className="label pt-1 opacity-70">Off the clock</p>
         <Reveal>
-          <ul className="grid gap-x-12 gap-y-8 sm:grid-cols-2">
+          <ul className="grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
             {profile.offTheClock.map((item, i) => (
               <li key={item.title} className="grid grid-cols-[2rem_1fr] gap-x-3">
                 <span className="label pt-1.5 text-accent">0{i + 1}</span>
