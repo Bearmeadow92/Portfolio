@@ -51,4 +51,6 @@ export const profile = {
   },
 } as const;
 
+// The type of the object above, for any code that wants to accept a profile shape.
+// `as const` above makes every value read-only and its exact literal type.
 export type Profile = typeof profile;

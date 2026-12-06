@@ -1,5 +1,16 @@
 /**
  * @file Unit tests for the Firewall Defender rules.
+ *
+ * What is covered, and why each matters:
+ *   buildGraph     Every node can reach the core, so no threat is ever stuck. Maps are
+ *                  reproducible from a seed, links go both ways, and gates sit on the edge.
+ *   nextHop        Every hop moves strictly closer to the core, so paths always end.
+ *   waveConfig     The weighted spawn tables are valid, threats unlock gradually, and
+ *                  bosses rotate every fifth wave.
+ *   research       Prerequisites and costs are enforced, and owned upgrades change stats.
+ *   sanitizeLab    A tampered save in localStorage can never break or cheat the game.
+ * Several tests loop over many seeds, which checks the rule for many random maps,
+ * not just one lucky one.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -42,6 +53,7 @@ describe("nextHop", () => {
       for (const gate of g.gates) {
         let at = gate;
         let steps = 0;
+        // Walk from the gate to the core one hop at a time. The step cap catches a loop.
         while (at !== 0) {
           const next = nextHop(g, at, rng);
           expect(g.dist[next]!).toBeLessThan(g.dist[at]!);
@@ -138,6 +150,7 @@ describe("sanitizeLab", () => {
     expect(sanitizeLab({ points: 5, owned: ["h1", "t1"] })).toEqual({ points: 5, owned: ["h1", "t1"] });
   });
   it("drops unknown, inherited, and duplicate ids", () => {
+    // A hostile save: a duplicate, an unknown id, prototype names, and a number.
     expect(sanitizeLab({ points: 1, owned: ["h1", "h1", "bogus", "__proto__", "constructor", 7] }).owned).toEqual(["h1"]);
   });
   it("clamps or resets bad point values", () => {

@@ -1,5 +1,13 @@
 /**
  * @file Unit tests for cipherMemoryRules.ts.
+ *
+ * What is covered: the shuffle is a fair permutation that never mutates its input, a deal
+ * always contains exactly two of each card, the Staff mode scramble only ever swaps two
+ * face-down cards, and the star rating rewards fewer moves.
+ *
+ * Randomness is tested two ways: by injecting a fake random source that always returns
+ * 0 (so the result is predictable), and by running the real thing 100 times and checking
+ * the rule holds every time.
  */
 import { describe, expect, it } from "vitest";
 import { DIFFICULTIES, SYMBOLS, deal, scramble, shuffle, starRating } from "./cipherMemoryRules";
@@ -45,6 +53,7 @@ describe("scramble", () => {
     const matched = new Set([cards[0]!.pairId, cards[1]!.pairId]);
     for (let i = 0; i < 100; i++) {
       const result = scramble(cards, matched);
+      // Indexes whose card changed. A scramble is one swap, so exactly two should differ.
       const changed = result.cards.map((c, idx) => (c.id === cards[idx]!.id ? -1 : idx)).filter((idx) => idx >= 0);
       expect(changed).toHaveLength(2);
       expect(result.moved).toHaveLength(2);

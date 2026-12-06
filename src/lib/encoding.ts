@@ -11,12 +11,21 @@
  * reverse them. Hashing is one way, but it is a fingerprint, not a lock.
  */
 
+// One shared encoder and decoder for the whole module. They hold no per-call state,
+// so creating them once is cheaper than creating them on every call.
 const enc = new TextEncoder();
 // fatal: true makes decoding throw on invalid UTF-8 instead of silently inserting
 // replacement characters, so the UI can say "that input is not valid".
 const dec = new TextDecoder("utf-8", { fatal: true });
 
-/** Encodes text as Base64. Goes through UTF-8 bytes first, so emoji and accents survive. O(n). */
+/**
+ * Encodes text as Base64. Goes through UTF-8 bytes first, so emoji and accents survive. O(n).
+ *
+ * Pseudocode:
+ *   bytes = UTF-8 encode the text           ("hi" -> [0x68, 0x69])
+ *   bin = one character per byte            ([0x68, 0x69] -> "hi")
+ *   return btoa(bin)                        ("hi" -> "aGk=")
+ */
 export function toBase64(text: string): string {
   let bin = "";
   // Build a "binary string": one character per byte, which is the input btoa expects.
@@ -24,7 +33,14 @@ export function toBase64(text: string): string {
   return btoa(bin);
 }
 
-/** Decodes Base64 back to text. Throws on malformed input or invalid UTF-8. O(n). */
+/**
+ * Decodes Base64 back to text. Throws on malformed input or invalid UTF-8. O(n).
+ *
+ * Pseudocode (the reverse of toBase64):
+ *   bin = atob(input)                       (throws if it is not valid Base64)
+ *   bytes = the char code of each character
+ *   return UTF-8 decode the bytes           (throws if the bytes are not valid UTF-8)
+ */
 export function fromBase64(b64: string): string {
   const bin = atob(b64.trim());
   const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
@@ -33,11 +49,16 @@ export function fromBase64(b64: string): string {
 
 /** Text to space separated hex bytes, such as "68 69". O(n). */
 export function toHex(text: string): string {
+  // For each UTF-8 byte: write it in base 16, pad to two digits (0x0a -> "0a"),
+  // then join the pairs with spaces.
   return Array.from(enc.encode(text), (b) => b.toString(16).padStart(2, "0")).join(" ");
 }
 
 /** Hex to text. Ignores spaces and other separators. Throws on an odd number of digits. O(n). */
 export function fromHex(hex: string): string {
+  // 1. Keep only hex digits, so "68 69", "68:69" and "6869" all work.
+  // 2. Two hex digits make one byte, so an odd count cannot be valid.
+  // 3. Parse each pair as a base 16 number into a byte array, then UTF-8 decode it.
   const clean = hex.replace(/[^0-9a-f]/gi, "");
   if (clean.length % 2 !== 0) throw new Error("Hex input must have an even number of digits.");
   const bytes = new Uint8Array(clean.length / 2);
@@ -47,11 +68,16 @@ export function fromHex(hex: string): string {
 
 /** Text to space separated 8-bit binary groups. O(n). */
 export function toBinaryString(text: string): string {
+  // Same idea as toHex, in base 2: each byte becomes eight bits, "A" (65) -> "01000001".
   return Array.from(enc.encode(text), (b) => b.toString(2).padStart(8, "0")).join(" ");
 }
 
 /** Binary groups back to text. Throws if any group is not made of 0s and 1s. O(n). */
 export function fromBinaryString(bin: string): string {
+  // 1. Split on any whitespace into groups like "01000001".
+  // 2. Reject the whole input if any group has a character other than 0 or 1, or is longer
+  //    than 8 bits (one byte).
+  // 3. Parse each group in base 2 into a byte, then UTF-8 decode the bytes.
   const groups = bin.trim().split(/\s+/).filter(Boolean);
   if (groups.some((g) => !/^[01]{1,8}$/.test(g))) throw new Error("Binary input must be groups of 0s and 1s.");
   return dec.decode(Uint8Array.from(groups, (g) => parseInt(g, 2)));
@@ -59,6 +85,7 @@ export function fromBinaryString(bin: string): string {
 
 /** ROT13 is its own inverse, so one function both encodes and decodes. */
 export function rot13(text: string): string {
+  // Only letters change. The regex finds each one (either case) and the callback shifts it.
   return text.replace(/[a-z]/gi, (c) => {
     // Shift each letter 13 places around the alphabet. 65 is the char code of "A" and 97
     // of "a", so the math is done on 0..25 and wraps with % 26. Applying it twice gives
@@ -68,6 +95,7 @@ export function rot13(text: string): string {
   });
 }
 
+// The hash algorithms the browser's Web Crypto API supports, by their official names.
 export type HashAlgo = "SHA-1" | "SHA-256" | "SHA-384" | "SHA-512";
 
 /** Hash via the native Web Crypto API (SubtleCrypto), which is fast and constant memory. */
@@ -79,6 +107,7 @@ export async function hash(text: string, algo: HashAlgo): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// Every reversible encoding the Crypto Kit tool offers.
 export type Codec = "base64" | "hex" | "binary" | "url" | "rot13";
 
 /** Every reversible codec, keyed by id, so the UI can list them without a switch statement. */

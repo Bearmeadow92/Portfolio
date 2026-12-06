@@ -7,6 +7,13 @@ import { useCallback, useEffect, useState } from "react";
  * useState that persists to localStorage.
  * Storage can throw (private mode, quota, blocked cookies), so every access is guarded
  * and the hook silently falls back to in-memory state.
+ *
+ * Usage is the same as useState: const [value, setValue, reset] = useLocalStorage(key, initial)
+ *
+ * Pseudocode:
+ *   first render: value = parse(localStorage[key]) if it exists, else `initial`
+ *   whenever value changes: localStorage[key] = JSON of value
+ *   reset(): set value back to `initial`
  */
 export function useLocalStorage<T>(key: string, initial: T) {
   // Lazy initializer: the function runs only on the first render, so localStorage is

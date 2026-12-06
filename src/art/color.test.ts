@@ -1,11 +1,19 @@
 /**
  * @file Unit tests for color.ts.
+ *
+ * How to read a test: `describe` groups tests for one function, `it` states one behavior
+ * in plain English, and `expect(actual).toEqual(expected)` checks it. Run them all with
+ * `npm test`.
+ *
+ * These cover every hex format the browser can hand back from a CSS variable, because a
+ * wrong parse here tints the whole WebGL backdrop the wrong color.
  */
 import { describe, expect, it } from "vitest";
 import { hexToVec3 } from "./color";
 
 describe("hexToVec3", () => {
   it("parses six digit hex", () => {
+    // Each channel is the byte divided by 255, so ff -> 1.0 and 44 -> 0.267.
     expect(hexToVec3("#ff4433")).toEqual([1, 0x44 / 255, 0x33 / 255]);
   });
 

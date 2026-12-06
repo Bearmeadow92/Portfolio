@@ -6,6 +6,13 @@ import { useEffect, useRef, useState } from "react";
 /**
  * Reports when an element scrolls into view using IntersectionObserver.
  * With `once`, it disconnects after the first hit, so there is zero ongoing cost.
+ *
+ * Usage: const [ref, inView] = useInView<HTMLDivElement>();  then <div ref={ref}>.
+ *
+ * Pseudocode:
+ *   on mount: observe the element the ref points at
+ *   when it enters or leaves the viewport: update inView
+ *   if `once` and it entered: stop observing (the reveal animation only plays once)
  */
 export function useInView<T extends Element>(options: IntersectionObserverInit & { once?: boolean } = {}) {
   const { once = true, ...observerOptions } = options;

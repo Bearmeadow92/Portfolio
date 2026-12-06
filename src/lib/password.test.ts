@@ -1,5 +1,8 @@
 /**
  * @file Unit tests for password.ts.
+ *
+ * The generator test runs 50 times because it is random: one pass could get lucky, while
+ * 50 passes would almost certainly catch a missing character set.
  */
 import { describe, expect, it } from "vitest";
 import { analyzePassword, CHARSETS, generatePassword, poolSize } from "./password";
@@ -9,6 +12,7 @@ describe("poolSize", () => {
     expect(poolSize("abc")).toBe(26);
     expect(poolSize("aB")).toBe(52);
     expect(poolSize("aB3")).toBe(62);
+    // 26 lower + 26 upper + 10 digits + 33 symbols = 95, the printable ASCII set.
     expect(poolSize("aB3!")).toBe(95);
   });
 });

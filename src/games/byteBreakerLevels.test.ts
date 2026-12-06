@@ -1,9 +1,19 @@
 /**
  * @file Unit tests for byteBreakerLevels.ts.
+ *
+ * What is covered:
+ *   - Every level is well formed and winnable (a typo in a level string fails CI).
+ *   - buildGrid counts the bricks that must be broken to clear a level.
+ *   - neighbors() never wraps from one row's edge to the next row.
+ *   - detonate() chains through explosives and handles each brick once (no infinite loop).
+ *   - chainMultiplier() grows and caps.
+ * The helpers below build tiny hand-made grids, so each test sets up exactly the
+ * situation it checks.
  */
 import { describe, expect, it } from "vitest";
 import { COLS, LEVELS, ROWS, buildGrid, chainMultiplier, detonate, neighbors, type Brick, type Grid } from "./byteBreakerLevels";
 
+// Test helpers: one brick of a given type, and an all empty grid.
 const brick = (type: Brick["type"], hp = 1): Brick => ({ type, hp, maxHp: hp, row: 0 });
 const emptyGrid = (): Grid => new Array<Brick | null>(ROWS * COLS).fill(null);
 
@@ -11,6 +21,7 @@ describe("LEVELS", () => {
   it("are all well formed", () => {
     for (const level of LEVELS) {
       expect(level.rows).toHaveLength(ROWS);
+      // Each row must be exactly COLS characters, using only the level legend: . 1 2 3 X #
       for (const row of level.rows) expect(row).toMatch(new RegExp(`^[.123X#]{${COLS}}$`));
     }
   });
@@ -52,6 +63,8 @@ describe("neighbors", () => {
 
 describe("detonate", () => {
   it("destroys the explosive and its neighbors, even armored and steel ones", () => {
+    // Arrange: an explosive at row 1, col 1, with an armored brick at its top left corner
+    // (index 0), steel to its right, and a normal brick far away at index 5.
     const grid = emptyGrid();
     grid[COLS + 1] = brick("explosive");
     grid[0] = brick("armored", 3);

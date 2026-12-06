@@ -1,9 +1,15 @@
 /**
  * @file Unit tests for commands.ts.
+ *
+ * Besides normal behavior, the "hostile input" group treats the terminal like an attack
+ * surface: prototype names ("constructor", "__proto__"), script tags, path traversal, and
+ * very long strings must never crash it or be treated as real commands. One of these
+ * tests is a regression test for a real bug that was found and fixed.
  */
 import { describe, expect, it } from "vitest";
 import { complete, runCommand } from "./commands";
 
+// A minimal context: no command history, and the real clock.
 const ctx = { history: [] as string[] };
 
 describe("runCommand", () => {

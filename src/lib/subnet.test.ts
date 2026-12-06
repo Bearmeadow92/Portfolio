@@ -1,5 +1,9 @@
 /**
  * @file Unit tests for subnet.ts.
+ *
+ * The edge cases are the point: /20 crosses an octet boundary, /31 and /32 follow
+ * RFC 3021 instead of the "minus two" rule, and /0 would overflow naive 32-bit math.
+ * Malformed input must return null instead of a wrong answer.
  */
 import { describe, expect, it } from "vitest";
 import { calculateSubnet, parseIp, toIp } from "./subnet";

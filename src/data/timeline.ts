@@ -1,5 +1,8 @@
 /**
  * @file Milestones shown in the About section, oldest first.
+ *
+ * About.tsx renders this list top to bottom as a vertical timeline. To add a milestone,
+ * insert an entry in the right spot. Keep each line short and true.
  */
 
 export interface TimelineEntry {

@@ -14,6 +14,7 @@
  * the same bits as an unsigned number, which is what an IP address is.
  */
 
+// Everything the Subnet Calculator shows, already formatted as display strings and numbers.
 export interface SubnetInfo {
   ip: string;
   cidr: number;
@@ -31,7 +32,17 @@ export interface SubnetInfo {
   binaryMask: string;
 }
 
-/** Parses dotted decimal ("10.0.0.1") into an unsigned 32-bit integer, or null if invalid. */
+/**
+ * Parses dotted decimal ("10.0.0.1") into an unsigned 32-bit integer, or null if invalid.
+ *
+ * Pseudocode:
+ *   split on "." -> must be exactly 4 parts
+ *   value = 0
+ *   for each part:
+ *     must be 1 to 3 digits with no leading zero, and at most 255
+ *     value = (value shifted left 8 bits) OR part     (append one byte on the right)
+ *   return value as unsigned
+ */
 export function parseIp(ip: string): number | null {
   const parts = ip.trim().split(".");
   if (parts.length !== 4) return null;
@@ -71,7 +82,14 @@ export function cidrToMask(cidr: number): number {
   return cidr === 0 ? 0 : (0xffffffff << (32 - cidr)) >>> 0;
 }
 
-/** Legacy address class plus the special-purpose range (private, loopback, and so on). */
+/**
+ * Legacy address class plus the special-purpose range (private, loopback, and so on).
+ *
+ * Pseudocode:
+ *   class = decided by the first octet (A under 128, B under 192, C under 224, ...)
+ *   scope = check the reserved blocks in order (private, loopback, link-local, CGNAT,
+ *           multicast); the first block that contains the address wins; else "Public"
+ */
 function classify(ip: number): { ipClass: string; scope: string } {
   const first = ip >>> 24;
   const ipClass = first < 128 ? "A" : first < 192 ? "B" : first < 224 ? "C" : first < 240 ? "D (multicast)" : "E (reserved)";
@@ -87,8 +105,21 @@ function classify(ip: number): { ipClass: string; scope: string } {
   return { ipClass, scope };
 }
 
-/** Accepts "10.0.0.5/24" or an IP plus a separate CIDR. Returns null on invalid input. */
+/**
+ * Accepts "10.0.0.5/24" or an IP plus a separate CIDR. Returns null on invalid input.
+ *
+ * Pseudocode, with 192.168.1.77/26 as the example:
+ *   ip        = parse the address                  192.168.1.77
+ *   mask      = 26 one bits then 6 zero bits         255.255.255.192
+ *   network   = ip AND mask                          192.168.1.64
+ *   broadcast = network OR (NOT mask)                192.168.1.127
+ *   total     = 2^(32 - 26)                          64 addresses
+ *   usable    = total - 2 (network and broadcast)    62 hosts
+ *   first / last host = network + 1 / broadcast - 1  .65 to .126
+ *   except /31 and /32, where every address is usable (see below)
+ */
 export function calculateSubnet(input: string, cidrOverride?: number): SubnetInfo | null {
+  // Split "ip/cidr". With no slash, cidrPart is undefined and the prefix defaults to /24.
   const [ipPart, cidrPart] = input.split("/");
   const ip = parseIp(ipPart ?? "");
   const cidr = cidrOverride ?? (cidrPart === undefined ? 24 : Number(cidrPart));

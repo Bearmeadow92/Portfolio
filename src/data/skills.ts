@@ -35,6 +35,7 @@ export const skills: readonly Skill[] = [
   { name: "Netlify", category: "Tools", note: "Deploys, previews, forms, and security headers." },
 ];
 
+// Column order in the Skills section, left to right.
 export const skillCategories: readonly SkillCategory[] = ["Frontend", "Languages", "Security", "Tools"];
 
 /**
