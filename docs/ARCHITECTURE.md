@@ -113,15 +113,21 @@ Firewall Defender is the largest game, so it splits one step further:
 
 Signal Hunt uses the same split, but renders with the DOM instead of a canvas:
 
-- `signalhunt/rules.ts` holds the attack scenarios (each a four stage kill chain written
-  as real log lines), the routine noise, the decoys, shift scaling, and the upgrades.
-  Outside addresses come only from the RFC 5737 documentation ranges.
+- `signalhunt/rules.ts` holds the attack scenarios (each a four stage kill chain in real
+  log formats, every stage tagged with its MITRE ATT&CK technique and the responses that
+  stop it), the routine noise, the decoys, the search language (`host:`, `sev:`, `src:`,
+  and free text, all ANDed), shift scaling, and the upgrades. Outside addresses come only
+  from the RFC 5737 documentation ranges.
 - `signalhunt/sim.ts` owns the World and `step(dt)`. Each incident queues its next line
-  with a due time, and the feed emits a due incident line before any noise.
+  with a due time, and the feed emits a due incident line before any noise. Every line
+  also goes into a capped history, so search can find lines that scrolled away.
+- `signalhunt/Dashboard.tsx` draws the network map, threat gauge, and events graph as
+  plain SVG. The map only shows incidents the player has found; the gauge reads every
+  active attack, like an anomaly score.
 - `SignalHunt.tsx` runs `step` in the shared animation loop, but React re-renders only
   when `world.version` changes (a new line or a flag), a few times per second.
 - The tests drive the simulation with seeded bots: a perfect analyst must clear five
-  shifts without a breach, and an idle player must lose. Together they prove every
+  shifts without a breach or a wrong response, and an idle player must lose. Together they prove every
   shift is winnable and the attacks are real.
 
 ## Complexity cheat sheet

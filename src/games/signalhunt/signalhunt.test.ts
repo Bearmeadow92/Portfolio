@@ -10,13 +10,15 @@
  *       shift after shift without a single breach, which proves the game is winnable;
  *       an idle player must get breached, which proves the attacks are real.
  *   - Flags, false positives, the trust limit, freeze, and upgrades.
+ *   - Responses: the right one contains, a wrong one costs points and hurries the attacker.
+ *   - The search language and the searchable history.
  *
  * A seeded random generator (mulberry32) makes every run repeatable, so a failure can be
  * replayed exactly.
  */
 import { describe, expect, it } from "vitest";
-import { DECOYS, NOISE, NO_MODS, SCENARIOS, fill, logClock, offerUpgrades, rollContext, shiftConfig, trustLimit } from "./rules";
-import { FREEZE_SECONDS, applyUpgrade, canContain, containIncident, flagLine, freezeFeed, maxLines, newWorld, startShift, step, type World } from "./sim";
+import { ACTIONS, DECOYS, NOISE, NO_MODS, SCENARIOS, WRONG_RESPONSE_COST, fill, logClock, matchesQuery, offerUpgrades, rollContext, shiftConfig, threatLabel, trustLimit } from "./rules";
+import { FREEZE_SECONDS, HISTORY_LIMIT, applyUpgrade, canContain, flagLine, freezeFeed, maxLines, meanTimeToContain, newWorld, respond, startShift, step, type World } from "./sim";
 
 /** A small, fast, seeded PRNG. Same seed, same sequence, every time. */
 function mulberry32(seed: number) {
@@ -39,21 +41,44 @@ function run(w: World, seconds: number, rng: () => number, act?: (w: World) => v
 /** The perfect analyst: flags every attack line it sees and contains the moment it can. */
 function perfect(w: World) {
   for (const line of w.lines) if (line.incident >= 0 && !line.mark) flagLine(w, line.id);
-  for (const inc of w.incidents) if (canContain(w, inc)) containIncident(w, inc.id);
+  for (const inc of w.incidents) if (canContain(w, inc)) respond(w, inc.id, inc.scenario.stops[0]!);
 }
 
 describe("rules data", () => {
-  it("every scenario has four stages and only known placeholders", () => {
-    const rng = mulberry32(1);
-    const ctx = rollContext(rng);
+  it("every scenario is well formed and only uses known placeholders", () => {
+    const ctx = rollContext(mulberry32(1));
+    // Suricata writes the protocol as a literal {TCP}, so that one is allowed to stay.
+    const leftover = (text: string) => fill(text, ctx).replace("{TCP}", "");
     for (const s of SCENARIOS) {
       expect(s.stages.length).toBe(4);
-      for (const st of s.stages) expect(fill(st.msg, ctx, rng)).not.toMatch(/\{\w+\}/);
+      expect(s.stops.length).toBeGreaterThan(0);
+      expect(s.stops.length).toBeLessThan(ACTIONS.length); // Some response must be wrong.
+      for (const st of s.stages) {
+        expect(st.mitre.id).toMatch(/^T\d{4}(\.\d{3})?$/);
+        for (const text of [st.host, st.proc, st.msg]) expect(leftover(text)).not.toMatch(/\{\w+\}/);
+      }
     }
     for (const d of [...DECOYS, ...NOISE]) {
-      expect(fill(d.msg, ctx, rng)).not.toMatch(/\{\w+\}/);
-      expect(fill(d.src, ctx, rng)).not.toMatch(/\{\w+\}/);
+      for (const text of [d.host, d.proc, d.msg, d.src]) expect(leftover(text)).not.toMatch(/\{\w+\}/);
     }
+    expect(new Set(SCENARIOS.map((s) => s.id)).size).toBe(SCENARIOS.length);
+  });
+
+  it("search terms are ANDed, case-insensitive, and understand host:, sev:, and src:", () => {
+    const line = { host: "bastion-01", proc: "sshd[4120]", sev: "warn" as const, src: "203.0.113.7", msg: "Failed password for root from 203.0.113.7" };
+    expect(matchesQuery(line, "")).toBe(true);
+    expect(matchesQuery(line, "FAILED root")).toBe(true);
+    expect(matchesQuery(line, "failed admin")).toBe(false);
+    expect(matchesQuery(line, "host:bastion sev:warn")).toBe(true);
+    expect(matchesQuery(line, "sev:crit")).toBe(false);
+    expect(matchesQuery(line, "src:203.0.113.7")).toBe(true);
+    expect(matchesQuery(line, "src:198.51")).toBe(false);
+  });
+
+  it("the threat gauge reads from low to severe", () => {
+    expect(threatLabel(0)).toBe("Low");
+    expect(threatLabel(0.5)).toBe("Elevated");
+    expect(threatLabel(1)).toBe("Severe");
   });
 
   it("outside addresses always come from the documentation ranges (RFC 5737)", () => {
@@ -69,7 +94,7 @@ describe("rules data", () => {
     expect(late.rate).toBeLessThanOrEqual(3.2);
     expect(late.concurrent).toBe(3);
     expect(late.incidents).toBe(9);
-    expect(late.stageGap).toBeGreaterThanOrEqual(6 * 0.55);
+    expect(late.stageGap).toBeGreaterThanOrEqual(6.5 * 0.55);
     expect(late.pool.length).toBe(SCENARIOS.length);
     expect(shiftConfig(1, { ...NO_MODS, coffee: 1 }).rate).toBeLessThan(first.rate);
   });
@@ -99,6 +124,8 @@ describe("simulation", () => {
         startShift(w, shift + 1, rng);
       }
       expect(w.stats.contained).toBe(3 + 4 + 5 + 6 + 7);
+      expect(w.stats.wrongResponses).toBe(0);
+      expect(meanTimeToContain(w)).toMatch(/\d+s$/);
     }
   });
 
@@ -163,5 +190,46 @@ describe("simulation", () => {
     expect(w.time).toBe(t);
     run(w, 0.5, rng);
     expect(w.time).toBeGreaterThan(t);
+  });
+
+  it("a wrong response costs points and hurries the attacker; the right one contains", () => {
+    const rng = mulberry32(12);
+    const w = newWorld(rng);
+    applyUpgrade(w, "playbook");
+    // Step until the first incident has its evidence, flagging its lines as they appear.
+    while (!(w.incidents[0] && canContain(w, w.incidents[0]))) {
+      step(w, 1 / 60, rng);
+      const first = w.incidents[0];
+      if (first) for (const l of w.lines) if (l.incident === first.id) flagLine(w, l.id);
+    }
+    const inc = w.incidents[0]!;
+    expect(canContain(w, inc)).toBe(true);
+    const wrong = ACTIONS.find((a) => !inc.scenario.stops.includes(a))!;
+    w.score = 1000;
+    inc.due = w.time + 30;
+    respond(w, inc.id, wrong);
+    expect(w.score).toBe(1000 - WRONG_RESPONSE_COST);
+    expect(inc.state).toBe("active");
+    expect(inc.due).toBeLessThanOrEqual(w.time + 1);
+    respond(w, inc.id, wrong); // Trying the same thing twice does nothing.
+    expect(w.score).toBe(1000 - WRONG_RESPONSE_COST);
+    respond(w, inc.id, inc.scenario.stops[0]!);
+    expect(inc.state).toBe("contained");
+    expect(w.stats.wrongResponses).toBe(1);
+  });
+
+  it("history keeps lines that scrolled off the feed, up to its limit", () => {
+    const rng = mulberry32(13);
+    const w = newWorld(rng);
+    run(w, 400, rng, perfect);
+    expect(w.history.length).toBeGreaterThan(w.lines.length);
+    expect(w.history.length).toBeLessThanOrEqual(HISTORY_LIMIT + 50);
+    expect(w.eps.some((n) => n > 0)).toBe(true);
+    // A line that left the live feed can still be flagged from a search result.
+    const old = w.history.find((l) => !w.lines.includes(l) && !l.mark)!;
+    const before = w.stats.falsePositives + w.stats.hits;
+    w.shiftOver = false;
+    flagLine(w, old.id);
+    expect(w.stats.falsePositives + w.stats.hits).toBe(before + 1);
   });
 });
