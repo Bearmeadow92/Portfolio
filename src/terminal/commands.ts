@@ -118,7 +118,7 @@ const commands: Record<string, Command> = {
       // with it ("sec" matches Security); nothing matched -> a hint listing the categories.
       const filter = args[0]?.toLowerCase();
       const list = filter ? skills.filter((s) => s.category.toLowerCase().startsWith(filter)) : skills;
-      if (!list.length) return { lines: [l(`No skills match "${args[0]}". Try frontend, languages, security, or tools.`, "warn")] };
+      if (!list.length) return { lines: [l(`No skills match "${args[0]}". Try security, languages, frontend, or tools.`, "warn")] };
       return {
         lines: list.map((s) => {
           // Pad names into a column so the notes line up like a table.

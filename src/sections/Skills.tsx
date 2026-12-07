@@ -17,7 +17,7 @@ const WEB_APIS = [
 
 // Pseudocode:
 //   heading "03 Skills"
-//   for each category (Frontend, Languages, Security, Tools): a column listing every
+//   for each category (Security, Languages, Frontend, Tools): a column listing every
 //     skill in it with its one line note
 //   a scrolling ticker of the browser APIs the site uses
 export function Skills() {
