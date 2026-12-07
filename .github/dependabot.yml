@@ -4,10 +4,14 @@
 # cooldown: brand new releases wait a week before Dependabot proposes them. Most
 # malicious package versions are caught and pulled within days, so waiting a little is
 # a cheap shield against supply chain attacks. Security fixes are not delayed.
+#
+# target-branch: always open pull requests against main (the branch Netlify deploys),
+# even if the repository's default branch is set to something else.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    target-branch: main
     schedule:
       interval: weekly
     cooldown:
@@ -18,6 +22,7 @@ updates:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
+    target-branch: main
     schedule:
       interval: weekly
     cooldown:
