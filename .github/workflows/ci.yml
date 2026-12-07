@@ -8,6 +8,8 @@
 #      fail on any known high or critical vulnerability (`npm audit`).
 #   4. Type check, run the unit tests, then do a full production build.
 # If any step fails, the whole run fails and the pull request shows a red X.
+#   5. On Dependabot pull requests only: once the build passes, merge minor and patch
+#      npm updates automatically (see the automerge job at the bottom).
 name: CI
 
 on:
@@ -53,3 +55,62 @@ jobs:
       # Step 4c: the real production build, so a build error can never reach Netlify.
       - name: Production build
         run: npm run build
+
+  # Auto-merge for routine dependency updates. This job only runs on Dependabot's own pull
+  # requests, and only after the build job above has passed (`needs: build`), so a
+  # failing update can never merge.
+  #
+  # Only npm updates that Dependabot labels minor or patch merge on their own. Major
+  # versions and GitHub Actions updates (which run inside this pipeline) wait for a person.
+  # The repository's 7 day Dependabot cooldown means each release has already been public
+  # for a week. No third party action is used: Dependabot writes the update type into its
+  # commit message, and this job reads it with the GitHub CLI.
+  #
+  # Pseudocode:
+  #   skip unless the pull request was opened by Dependabot AND this run was triggered by it
+  #   skip unless the branch is an npm update
+  #   skip unless the pull request is exactly one commit, written by Dependabot
+  #   skip unless every update in that commit is semver-minor or semver-patch
+  #   merge, but only if the head is still the exact commit that just passed CI
+  automerge:
+    needs: build
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    # The only job allowed to write, and only what merging needs. [OWASP A01]
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge minor and patch npm updates
+        # Values come in through env, never pasted into the script, so text in a pull
+        # request cannot inject shell commands. [OWASP A03]
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          case "$HEAD_REF" in
+            dependabot/npm_and_yarn/*) ;;
+            *) echo "Not an npm update ($HEAD_REF). Leaving it for a human."; exit 0 ;;
+          esac
+
+          commits=$(gh api "repos/$REPO/pulls/$PR_NUMBER/commits")
+          if [ "$(jq 'length' <<<"$commits")" != "1" ] || [ "$(jq -r '.[0].author.login' <<<"$commits")" != "dependabot[bot]" ]; then
+            echo "Pull request has commits from someone other than Dependabot. Leaving it for a human."
+            exit 0
+          fi
+
+          message=$(jq -r '.[0].commit.message' <<<"$commits")
+          total=$(grep -c 'update-type:' <<<"$message" || true)
+          safe=$(grep -cE 'update-type: version-update:semver-(minor|patch)$' <<<"$message" || true)
+          if [ "$total" -eq 0 ] || [ "$total" != "$safe" ]; then
+            echo "Includes a major version ($safe of $total updates are minor or patch). Leaving it for a human."
+            exit 0
+          fi
+
+          echo "All $total updates are minor or patch and CI passed. Merging."
+          gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA"
