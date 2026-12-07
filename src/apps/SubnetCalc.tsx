@@ -63,8 +63,10 @@ export default function SubnetCalc() {
           onChange={(e) => setInput(e.target.value)}
           spellCheck={false}
           aria-invalid={!result}
+          aria-describedby={result ? undefined : "subnet-error"}
+          autoComplete="off"
         />
-        {!result && <p className="mt-1 text-sm text-bad" role="alert">Enter something like 192.168.1.10/24</p>}
+        {!result && <p id="subnet-error" className="mt-1 text-sm text-bad" role="alert">Enter something like 192.168.1.10/24 (prefix 0 to 32)</p>}
       </div>
 
       <div className="flex items-center gap-3">
@@ -74,7 +76,7 @@ export default function SubnetCalc() {
 
       <div className="flex flex-wrap gap-2">
         {PRESETS.map((p) => (
-          <button key={p} className="chip hover:border-accent hover:text-accent" onClick={() => setInput(p)}>
+          <button key={p} type="button" className="chip hover:border-accent hover:text-accent" onClick={() => setInput(p)}>
             {p}
           </button>
         ))}

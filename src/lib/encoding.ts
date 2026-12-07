@@ -16,7 +16,18 @@
 const enc = new TextEncoder();
 // fatal: true makes decoding throw on invalid UTF-8 instead of silently inserting
 // replacement characters, so the UI can say "that input is not valid".
-const dec = new TextDecoder("utf-8", { fatal: true });
+// ignoreBOM: true keeps a leading byte order mark instead of silently dropping it, so
+// decode(encode(text)) always gives back exactly the original text.
+const dec = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/** UTF-8 decode with a readable error instead of the browser's generic message. */
+function decodeUtf8(bytes: Uint8Array): string {
+  try {
+    return dec.decode(bytes);
+  } catch {
+    throw new Error("Those bytes decode fine, but they are not valid UTF-8 text.");
+  }
+}
 
 /**
  * Encodes text as Base64. Goes through UTF-8 bytes first, so emoji and accents survive. O(n).
@@ -34,17 +45,27 @@ export function toBase64(text: string): string {
 }
 
 /**
- * Decodes Base64 back to text. Throws on malformed input or invalid UTF-8. O(n).
+ * Decodes Base64 back to text. Also accepts the URL-safe alphabet (- and _ instead of
+ * + and /, as used in JWTs) and missing "=" padding. Throws on malformed input or
+ * invalid UTF-8. O(n).
  *
  * Pseudocode (the reverse of toBase64):
+ *   normalize: drop whitespace, map - to + and _ to /
  *   bin = atob(input)                       (throws if it is not valid Base64)
  *   bytes = the char code of each character
  *   return UTF-8 decode the bytes           (throws if the bytes are not valid UTF-8)
  */
 export function fromBase64(b64: string): string {
-  const bin = atob(b64.trim());
+  const normalized = b64.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+  let bin: string;
+  try {
+    // atob also accepts input without "=" padding, as long as the length is possible.
+    bin = atob(normalized);
+  } catch {
+    throw new Error("That is not valid Base64.");
+  }
   const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-  return dec.decode(bytes);
+  return decodeUtf8(bytes);
 }
 
 /** Text to space separated hex bytes, such as "68 69". O(n). */
@@ -54,16 +75,22 @@ export function toHex(text: string): string {
   return Array.from(enc.encode(text), (b) => b.toString(16).padStart(2, "0")).join(" ");
 }
 
-/** Hex to text. Ignores spaces and other separators. Throws on an odd number of digits. O(n). */
+/**
+ * Hex to text. Accepts common separators and prefixes ("68 69", "68:69", "6869",
+ * "0x68 0x69", "\x68\x69"). Throws on any other character or an odd digit count. O(n).
+ */
 export function fromHex(hex: string): string {
-  // 1. Keep only hex digits, so "68 69", "68:69" and "6869" all work.
-  // 2. Two hex digits make one byte, so an odd count cannot be valid.
-  // 3. Parse each pair as a base 16 number into a byte array, then UTF-8 decode it.
-  const clean = hex.replace(/[^0-9a-f]/gi, "");
+  // 1. Remove "0x" and "\x" prefixes, then separators (whitespace, colon, dash, comma).
+  // 2. Anything left that is not a hex digit is an error, rather than silently ignored,
+  //    so "hello" is rejected instead of quietly decoding just its one "e".
+  // 3. Two hex digits make one byte, so an odd count cannot be valid.
+  // 4. Parse each pair as a base 16 number into a byte array, then UTF-8 decode it.
+  const clean = hex.replace(/0x|\\x/gi, "").replace(/[\s:,-]+/g, "");
+  if (/[^0-9a-f]/i.test(clean)) throw new Error("Hex input can only contain 0-9 and a-f.");
   if (clean.length % 2 !== 0) throw new Error("Hex input must have an even number of digits.");
   const bytes = new Uint8Array(clean.length / 2);
   for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-  return dec.decode(bytes);
+  return decodeUtf8(bytes);
 }
 
 /** Text to space separated 8-bit binary groups. O(n). */
@@ -80,7 +107,7 @@ export function fromBinaryString(bin: string): string {
   // 3. Parse each group in base 2 into a byte, then UTF-8 decode the bytes.
   const groups = bin.trim().split(/\s+/).filter(Boolean);
   if (groups.some((g) => !/^[01]{1,8}$/.test(g))) throw new Error("Binary input must be groups of 0s and 1s.");
-  return dec.decode(Uint8Array.from(groups, (g) => parseInt(g, 2)));
+  return decodeUtf8(Uint8Array.from(groups, (g) => parseInt(g, 2)));
 }
 
 /** ROT13 is its own inverse, so one function both encodes and decodes. */
@@ -107,6 +134,19 @@ export async function hash(text: string, algo: HashAlgo): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * Decodes percent-encoding ("%20", "%F0%9F%9A%80"). A "+" is read as a space too, because
+ * that is how HTML forms and most query strings encode spaces. Our own encoder writes a
+ * literal plus as "%2B", so round trips are unaffected. O(n).
+ */
+export function fromUrl(text: string): string {
+  try {
+    return decodeURIComponent(text.replace(/\+/g, " "));
+  } catch {
+    throw new Error("That has a broken % escape. Each % must be followed by two hex digits.");
+  }
+}
+
 // Every reversible encoding the Crypto Kit tool offers.
 export type Codec = "base64" | "hex" | "binary" | "url" | "rot13";
 
@@ -116,6 +156,6 @@ export const codecs: Record<Codec, { label: string; encode: (s: string) => strin
   hex: { label: "Hex", encode: toHex, decode: fromHex },
   binary: { label: "Binary", encode: toBinaryString, decode: fromBinaryString },
   // encodeURIComponent escapes everything that is not safe inside a URL query value.
-  url: { label: "URL", encode: encodeURIComponent, decode: decodeURIComponent },
+  url: { label: "URL", encode: encodeURIComponent, decode: fromUrl },
   rot13: { label: "ROT13", encode: rot13, decode: rot13 },
 };

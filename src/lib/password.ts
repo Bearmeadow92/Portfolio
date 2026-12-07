@@ -22,15 +22,58 @@ export const CHARSETS = {
 
 export type CharsetKey = keyof typeof CHARSETS;
 
-/** Symbol lookup as a Set, so classifying a character is O(1) instead of scanning a string. */
-const SYMBOL_SET: ReadonlySet<string> = new Set([...CHARSETS.symbols, " "]);
+/**
+ * True for the 33 printable ASCII symbols, space included: every character from 0x20 to
+ * 0x7E that is not a letter or digit. A range check covers all of them (including
+ * " ' ` \ |, which a hand written list easily misses) in O(1) with no lookup table.
+ * Callers check letters and digits first, so only the symbol range is left here.
+ */
+const isAsciiSymbol = (ch: string): boolean => ch.length === 1 && ch >= " " && ch <= "~";
 
 /** A small sample of the most breached passwords. Set membership is O(1). */
 const COMMON = new Set([
   "password", "123456", "12345678", "qwerty", "letmein", "admin", "welcome",
   "iloveyou", "monkey", "dragon", "football", "baseball", "abc123", "111111",
   "passw0rd", "letmein1", "trustno1", "sunshine", "master", "login",
+  "princess", "qwertyuiop", "solo", "starwars", "whatever", "shadow", "superman",
+  "michael", "hello", "freedom", "charlie", "batman", "access", "secret",
 ]);
+
+/** Common "leetspeak" swaps, undone before checking the list, so "P@ssw0rd" is caught too. */
+const LEET: Readonly<Record<string, string>> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i" };
+
+/** Keyboard rows, checked forwards and backwards for runs like "qwe" or "lkj". */
+const KEYBOARD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890"];
+
+/**
+ * Strips the usual "make it pass the policy" tweaks from a password: trailing digits and
+ * symbols ("Password123!" -> "password") and leetspeak ("p@ssw0rd" -> "password"). O(n).
+ */
+export function baseWord(pw: string): string {
+  const trimmed = pw.toLowerCase().replace(/[^a-z]+$/, "");
+  return [...trimmed].map((ch) => LEET[ch] ?? ch).join("");
+}
+
+/**
+ * True if the password holds a run of three characters that step up or down by one
+ * ("abc", "cba", "123", "987") or that sit next to each other on a keyboard row
+ * ("qwe", "ewq", "asd"). One O(n) pass, case-insensitive.
+ */
+export function hasSequence(pw: string): boolean {
+  const s = pw.toLowerCase();
+  // Char codes 97..122 are a..z and 48..57 are 0..9.
+  const alnum = (x: number) => (x >= 97 && x <= 122) || (x >= 48 && x <= 57);
+  for (let i = 0; i + 2 < s.length; i++) {
+    const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2);
+    // Alphabet or number runs: each step is +1 (ascending) or -1 (descending).
+    if (alnum(a) && alnum(b) && alnum(c) && b - a === c - b && Math.abs(b - a) === 1) return true;
+    // Keyboard runs: the three characters appear in order (or reversed) in one row.
+    const tri = s.slice(i, i + 3);
+    const rev = tri[2]! + tri[1]! + tri[0]!;
+    if (KEYBOARD_ROWS.some((row) => row.includes(tri) || row.includes(rev))) return true;
+  }
+  return false;
+}
 
 export interface PasswordReport {
   /** Estimated entropy in bits, after penalties. */
@@ -54,11 +97,12 @@ export interface PasswordReport {
  */
 export function poolSize(pw: string): number {
   let lower = false, upper = false, digit = false, symbol = false, other = false;
+  // for...of walks code points, so an emoji is one character, not two UTF-16 halves.
   for (const ch of pw) {
     if (ch >= "a" && ch <= "z") lower = true;
     else if (ch >= "A" && ch <= "Z") upper = true;
     else if (ch >= "0" && ch <= "9") digit = true;
-    else if (SYMBOL_SET.has(ch)) symbol = true;
+    else if (isAsciiSymbol(ch)) symbol = true;
     else other = true;
   }
   // Pool sizes: 26 letters per case, 10 digits, 33 printable ASCII symbols (including
@@ -89,14 +133,17 @@ export function formatCrackTime(entropyBits: number): string {
     ["year", 1000],
     ["thousand years", 1000],
     ["million years", 1000],
-    ["billion years", Infinity],
+    // The universe is about 13.8 billion years old. Past a trillion years the exact
+    // number stops meaning anything, so the fallback message below takes over.
+    ["billion years", 1000],
   ];
   // Walk up the units, dividing as we go: seconds to minutes (/60), to hours (/60),
   // to days (/24) and so on, stopping at the first unit where the number is small.
   let value = seconds;
   for (const [unit, next] of units) {
-    if (value < next) {
-      const n = Math.round(value);
+    // Compare the ROUNDED value, so 59.6 seconds shows as "1 minute", not "60 seconds".
+    const n = Math.round(value);
+    if (n < next) {
       return `${n.toLocaleString()} ${unit}${n === 1 || unit.includes(" ") ? "" : "s"}`;
     }
     value /= next;
@@ -113,6 +160,7 @@ export function formatCrackTime(entropyBits: number): string {
  *   entropy = length * log2(pool size)               (the ideal, fully random estimate)
  *   apply penalties for what real attackers try first:
  *     on the common password list  -> cap at 5 bits (it falls in the first guesses)
+ *     a listed word plus tweaks     -> cap at 20 bits ("P@ssw0rd1!" is still "password")
  *     three or more repeats ("aaa") -> lose 20%
  *     keyboard or number runs       -> lose 15%
  *   add tips for anything missing (length, uppercase, digits, symbols)
@@ -124,26 +172,33 @@ export function analyzePassword(pw: string): PasswordReport {
     return { entropy: 0, score: 0, label: "Empty", crackTime: "instantly", feedback: ["Type a password to analyze it. Nothing leaves your browser."] };
   }
 
+  // Length in code points, not UTF-16 units, so "🔥" counts as one character, not two.
+  const length = [...pw].length;
   // Starting estimate. Math.max(..., 1) avoids log2(0) = -Infinity for odd inputs.
-  let entropy = pw.length * Math.log2(Math.max(poolSize(pw), 1));
+  let entropy = length * Math.log2(Math.max(poolSize(pw), 1));
 
+  const base = baseWord(pw);
   if (COMMON.has(pw.toLowerCase())) {
     // A listed password falls in the first few guesses, whatever its length or symbols.
     entropy = Math.min(entropy, 5);
     feedback.push("This is on common password lists. Attackers try these first.");
+  } else if (base.length >= 4 && COMMON.has(base)) {
+    // "P@ssw0rd123!" is "password" with the tweaks every cracking rule set tries early.
+    entropy = Math.min(entropy, 20);
+    feedback.push("This is a common password with small tweaks. Cracking tools try those early.");
   }
   // (.)\1{2,} matches any character followed by two or more copies of itself.
   if (/(.)\1{2,}/.test(pw)) {
     entropy *= 0.8;
     feedback.push("Avoid repeated characters like 'aaa'.");
   }
-  // Ascending runs of letters, digits, and keyboard rows. The `i` flag ignores case.
-  if (/(?:abc|bcd|cde|123|234|345|456|567|678|789|qwe|wer|asd)/i.test(pw)) {
+  // Alphabet, number, and keyboard runs, forwards or backwards ("abc", "321", "qwe").
+  if (hasSequence(pw)) {
     entropy *= 0.85;
     feedback.push("Avoid predictable sequences like '123' or 'qwe'.");
   }
   // Missing ingredients only add tips. They already lowered the pool size, so no extra penalty.
-  if (pw.length < 12) feedback.push("Length is king. Aim for 14 or more characters.");
+  if (length < 12) feedback.push("Length is king. Aim for 14 or more characters.");
   if (!/[A-Z]/.test(pw)) feedback.push("Add uppercase letters to widen the character pool.");
   if (!/\d/.test(pw)) feedback.push("Add some digits.");
   if (!/[^A-Za-z0-9]/.test(pw)) feedback.push("Add symbols for a big entropy boost.");
