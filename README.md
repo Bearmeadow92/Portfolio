@@ -10,7 +10,7 @@ My part was the product side and the review side. I chose what to build (the fou
 
 Because the code was AI written, it is commented heavily on purpose. Every file opens with a header explaining its job, and the tricky parts (the shaders, the game simulations, the math) explain how and why they work, so anyone reviewing the repo, me included, can follow it. Most functions also carry a short "Pseudocode:" block that walks through the logic step by step in plain language before the real code starts.
 
-The page itself is almost empty: large type, hairlines, and space. All of the color and movement comes from a generative backdrop written in GLSL that reacts to your cursor. On top of it sit four working tools, three playable games, and a real terminal.
+The page itself is almost empty: large type, hairlines, and space. All of the color and movement comes from a generative backdrop written in GLSL that reacts to your cursor. On top of it sit four working tools, four playable games, and a real terminal.
 
 ## What is on it
 
