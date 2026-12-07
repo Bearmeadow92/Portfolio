@@ -541,6 +541,15 @@ float gear(vec2 p, float r, float teeth, float angle, float depth) {
   return length(p) - r - clamp(cos(a * teeth) * 2.4, -1.0, 1.0) * depth * (1.0 - u_rpm * 0.85);
 }
 
+// Dash pattern for center lines, measured along the line itself (t is the distance
+// along it). Every line gets the same dash length whatever its angle, and the dash ends
+// are anti-aliased so they do not shimmer as the engine moves.
+float dashes(float t, float px) {
+  float tri = abs(fract(t * 24.0) - 0.5); // 0 at a dash's middle, 0.5 at a gap's middle.
+  float edge = px * 12.0;                 // Half a pixel, in pattern units.
+  return 1.0 - smoothstep(0.25 - edge, 0.25 + edge, tri);
+}
+
 // Valve lift over one window of the four-stroke cycle: a smooth cam lobe.
 float lobe(float ph, float open, float close) {
   return sin(clamp((ph - open) / (close - open), 0.0, 1.0) * PI) * 0.016;
@@ -766,7 +775,8 @@ void main() {
     dMan = min(dMan, sdSegment(uv, C + axis * 0.44 + normal * inward * 0.095, vec2(0.0, 0.16)) - 0.014);
 
     // Dashed center line along the cylinder axis, like a technical drawing.
-    centers = max(centers, stroke(c.x, px) * step(0.0, c.y) * step(c.y, 0.6));
+    // The dashes are measured along the axis (c.y), so both cylinders match.
+    centers = max(centers, stroke(c.x, px) * step(0.0, c.y) * step(c.y, 0.6) * dashes(c.y, px));
   }
 
   /* --------------------------------- Crankcase -------------------------------- */
@@ -889,9 +899,11 @@ void main() {
   frontHot *= 1.0 - max(solid(dPipe, px), solid(dMuffler, px));
 
   // Dashed center lines through the crank, like a technical drawing.
-  float dash = step(0.5, fract((uv.x + uv.y) * 24.0));
-  centers = max(centers, stroke(uv.y - C.y, px) * step(abs(uv.x - C.x), 0.3));
-  centers = max(centers, stroke(uv.x - C.x, px) * step(abs(uv.y - C.y), 0.3));
+  // Each line is dashed along its own length. (A single diagonal stripe pattern used to
+  // be shared by every line, which made the dashes on the angled cylinder axes stretch
+  // on one side and squash on the other.)
+  centers = max(centers, stroke(uv.y - C.y, px) * step(abs(uv.x - C.x), 0.3) * dashes(uv.x - C.x, px));
+  centers = max(centers, stroke(uv.x - C.x, px) * step(abs(uv.y - C.y), 0.3) * dashes(uv.y - C.y, px));
 
   /* --------------------------------- Compose --------------------------------- */
   float showBack = (1.0 - occMid) * (1.0 - occFront);
@@ -900,7 +912,7 @@ void main() {
   color = mix(color, u_ink, grid * 0.08 * pres);
   color = mix(color, u_ink, occFront * 0.05 * pres); // Covers read as solid metal.
   color = mix(color, u_ink, blur * 0.06 * showBack * pres);
-  color = mix(color, u_ink, centers * dash * 0.3 * showBack * pres);
+  color = mix(color, u_ink, centers * 0.3 * showBack * pres);
   color = mix(color, u_ink, back * 0.55 * showBack * pres);
   float hotPres = min(1.0, pres * 1.3);
   // Additive glow so the burn reads as light, not paint.
