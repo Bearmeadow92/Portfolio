@@ -52,7 +52,7 @@ Four switchable scenes, each a fragment shader written from scratch. Each scene 
 - **Liquid, magnetic buttons**: the hover color grows from the exact point your pointer enters, and the button leans toward the cursor.
 - **Index rows** instead of cards: each project is one line that inverts on hover.
 - **A cursor ring** that trails the mouse and grows over anything clickable.
-- **A working terminal** with history, tab completion, and commands that drive the site (`help`, `play firewall`, `scene chrome`, `sudo hire-jesse`).
+- **A working terminal** with history, tab completion, and commands that drive the site (`help`, `play firewall`, `scene chrome`, `sudo hire-jesse`). It is a simulation that runs only in the visitor's browser: a fixed list of commands, no server, nothing executed. `sudo` is a joke.
 - **A command palette** (`Ctrl + K` / `Cmd + K`) with fuzzy search.
 - **A Netlify Forms** contact form with validation and a spam honeypot.
 - **An easter egg**: try the Konami code (up, up, down, down, left, right, left, right, B, A).
@@ -69,7 +69,7 @@ The decisions most worth reading the code for:
 - **Code splitting.** Every game and tool is loaded with `React.lazy`, becoming its own small chunk that only downloads when opened (and preloads on hover).
 - **No state library needed.** A 20 line observable store plus `useSyncExternalStore` powers the scene, the window launcher, and the mute toggle.
 - **Pure, tested logic.** Game rules, the terminal interpreter, subnet math, password analysis, encoders, and the fuzzy matcher are pure functions covered by Vitest.
-- **Security minded.** Netlify serves a strict Content Security Policy, HSTS, and anti-clickjacking headers (see `netlify.toml`). Every tool runs client side.
+- **Security minded.** Reviewed against the OWASP Top 10. See [SECURITY.md](SECURITY.md) for the full list of defenses and how to report an issue. Every tool runs client side.
 - **Accessible.** Semantic HTML, native `<dialog>` focus trapping, a skip link, keyboard paths for everything, and full `prefers-reduced-motion` support (the backdrop holds a single still frame).
 
 ## Tech stack
@@ -133,6 +133,7 @@ src/
 
 ## Documentation
 
+- [SECURITY.md](SECURITY.md): the threat model, every defense mapped to the OWASP Top 10, and how to report a vulnerability.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is organized, the state management approach, and a Big O cheat sheet for every hot path.
 - Every source file starts with a `@file` header explaining its job, and exported functions carry JSDoc comments with complexity notes where it matters.
 - Functions with real logic include a `Pseudocode:` block, and every test file opens with a note on what it covers and why. A good way to learn the codebase is to read those blocks first, then the code under them.

@@ -16,18 +16,11 @@
  */
 import { useMemo, useState } from "react";
 import { useLocalStorage } from "../hooks/useLocalStorage";
+import { MAX_TASK_TEXT, MAX_TASKS, sanitizeTasks, type KanbanColumn, type KanbanPriority, type KanbanTask } from "../lib/sanitize";
 
-type Column = "todo" | "doing" | "done";
-
-type Priority = "low" | "med" | "high";
-
-interface Task {
-  /** Generated with crypto.randomUUID(), so ids never collide. */
-  id: string;
-  text: string;
-  column: Column;
-  priority: Priority;
-}
+type Column = KanbanColumn;
+type Priority = KanbanPriority;
+type Task = KanbanTask;
 
 // The three columns, left to right, with their display title and heading color.
 const COLUMNS: { id: Column; title: string; accent: string }[] = [
@@ -53,6 +46,7 @@ const SEED: Task[] = [
  * Pseudocode:
  *   tasks = the saved list from localStorage (or the starter tasks)
  *   group the tasks by column once per change
+ *   load           -> the saved board is untrusted, so sanitizeTasks checks every card
  *   Add form       -> trim, cap at 120 characters, append to Backlog with medium priority
  *   drag a card    -> remember its id; drop on a column -> move that id into the column
  *   arrow buttons  -> move one column left or right (the keyboard way to do the same)
@@ -61,7 +55,7 @@ const SEED: Task[] = [
  * Every change produces a new array, which useLocalStorage saves automatically.
  */
 export default function KanbanBoard() {
-  const [tasks, setTasks, resetTasks] = useLocalStorage<Task[]>("ngt:kanban", SEED);
+  const [tasks, setTasks, resetTasks] = useLocalStorage<Task[]>("ngt:kanban", SEED, sanitizeTasks);
   const [draft, setDraft] = useState("");
   // The column a card is currently dragged over, so it can be highlighted as a drop target.
   const [dragOver, setDragOver] = useState<Column | null>(null);
@@ -85,11 +79,12 @@ export default function KanbanBoard() {
   /** Adds a task from the form. Input is trimmed and length capped before it is stored. */
   const add = (e: React.FormEvent) => {
     e.preventDefault();
-    const text = draft.trim().slice(0, 120);
+    const text = draft.trim().slice(0, MAX_TASK_TEXT);
     if (!text) return;
     // React escapes text when rendering, so task text is safe to show even if someone
     // types HTML into it. The cap just keeps one card from swallowing the board.
-    setTasks((ts) => [...ts, { id: crypto.randomUUID(), text, column: "todo", priority: "med" }]);
+    // The board holds at most MAX_TASKS cards, the same limit the loader enforces.
+    setTasks((ts) => (ts.length >= MAX_TASKS ? ts : [...ts, { id: crypto.randomUUID(), text, column: "todo", priority: "med" }]));
     setDraft("");
   };
 
@@ -103,7 +98,7 @@ export default function KanbanBoard() {
   return (
     <div className="space-y-4">
       <form onSubmit={add} className="flex gap-2">
-        <input className="input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Add a task and press Enter" maxLength={120} aria-label="New task" />
+        <input className="input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Add a task and press Enter" maxLength={MAX_TASK_TEXT} aria-label="New task" />
         <button className="btn btn-primary shrink-0 !py-2" type="submit">Add</button>
       </form>
 

@@ -7,6 +7,7 @@
  */
 import { useCallback } from "react";
 import { useLocalStorage } from "./useLocalStorage";
+import { sanitizeScore } from "../lib/sanitize";
 
 /**
  * Per-game best score, persisted locally. `submit` returns true on a new record.
@@ -18,7 +19,7 @@ import { useLocalStorage } from "./useLocalStorage";
  *   return whether it was a record (the game over screen says "New record")
  */
 export function useHighScore(gameId: string, lowerIsBetter = false) {
-  const [best, setBest] = useLocalStorage<number | null>(`ngt:hs:${gameId}`, null);
+  const [best, setBest] = useLocalStorage<number | null>(`ngt:hs:${gameId}`, null, sanitizeScore);
 
   const submit = useCallback(
     (score: number) => {

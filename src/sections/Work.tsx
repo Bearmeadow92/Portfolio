@@ -5,6 +5,7 @@
  * the page calm and lets the backdrop do the decorating. Rows come straight from the
  * catalog, so adding a project is a data change, not a layout change.
  */
+import { sanitizeScore } from "../lib/sanitize";
 import { itemsByKind, type CatalogItem } from "../data/catalog";
 import { pulse } from "../art/Backdrop";
 import { Reveal } from "../components/Reveal";
@@ -27,7 +28,8 @@ function readBest(id: string): string | null {
   try {
     // Cipher Memory keeps one record per difficulty. The row shows the entry tier.
     const raw = localStorage.getItem(id === "memory" ? "ngt:hs:memory-junior" : `ngt:hs:${id}`);
-    const value = raw ? (JSON.parse(raw) as number | null) : null;
+    // Saved data is untrusted: anything that is not a sane number shows as no score.
+    const value = raw ? sanitizeScore(JSON.parse(raw)) : null;
     if (value === null) return null;
     return id === "memory" ? `${value} moves` : value.toLocaleString();
   } catch {

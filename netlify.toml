@@ -24,32 +24,49 @@
   status = 200
 
 # Security headers, sent with every response. A cybersecurity grad's portfolio should
-# pass a header scan. :)
+# pass a header scan. :) Each one closes a specific door (OWASP Top 10 references in
+# brackets). Check the live result at https://securityheaders.com or Mozilla Observatory.
 [[headers]]
   for = "/*"
   [headers.values]
-    # Never allow this site inside someone else's <iframe> (stops clickjacking).
+    # Never allow this site inside someone else's <iframe> (stops clickjacking). Older
+    # browsers read this one; modern ones read frame-ancestors in the CSP below. [A05]
     X-Frame-Options = "DENY"
-    # Browsers must trust the declared file type and never guess (stops MIME sniffing).
+    # Browsers must trust the declared file type and never guess (stops MIME sniffing). [A05]
     X-Content-Type-Options = "nosniff"
-    # When following a link off the site, send only the domain, never the full URL.
+    # When following a link off the site, send only the domain, never the full URL. [A01]
     Referrer-Policy = "strict-origin-when-cross-origin"
-    # The site never needs the camera, microphone, or location, so turn them off outright.
-    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
-    # HTTPS only, remembered by the browser for a year (HSTS).
+    # Turn off every powerful browser feature the site never uses, so even injected code
+    # could not reach the camera, microphone, location, USB, payments, and so on. [A05]
+    Permissions-Policy = "accelerometer=(), autoplay=(), bluetooth=(), browsing-topics=(), camera=(), display-capture=(), encrypted-media=(), geolocation=(), gyroscope=(), hid=(), idle-detection=(), magnetometer=(), microphone=(), midi=(), payment=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), xr-spatial-tracking=()"
+    # HTTPS only, remembered by the browser for a year (HSTS). [A02]
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
-    # Content Security Policy: an allowlist of where code and assets may load from.
-    #   default-src 'self'      Anything not listed below must come from this site.
-    #   script-src 'self'       Only our own bundled scripts run. No inline or third party JS,
-    #                           which blocks most cross site scripting (XSS) payloads.
-    #   style-src ...           Our CSS, inline style attributes (React uses them for things
-    #                           like progress widths), and the Google Fonts stylesheet.
-    #   font-src ...            Our fonts plus the Google Fonts file host.
-    #   img-src 'self' data:    Our images plus data: URLs (small inline images).
-    #   connect-src 'self'      fetch() may only talk to this site (the contact form POST).
-    #   frame-ancestors 'none'  The modern version of X-Frame-Options DENY.
-    #   base-uri, form-action   A <base> tag or a form can never point somewhere else.
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    # Cross-origin isolation. A window this site opens, or that opens this site, cannot
+    # reach into it (COOP), and other sites cannot embed its files (CORP). This shuts the
+    # door on cross-window attacks and Spectre style side channel leaks. [A05]
+    Cross-Origin-Opener-Policy = "same-origin"
+    Cross-Origin-Resource-Policy = "same-origin"
+    # Old Flash and PDF plugins may never load cross-domain policy files from this site.
+    X-Permitted-Cross-Domain-Policies = "none"
+    # Content Security Policy: an allowlist of where code and assets may load from. [A03]
+    # Everything is self-hosted (fonts included), so nothing third party is allowed at all.
+    #   default-src 'none'          Deny everything not listed below.
+    #   script-src 'self'           Only our own bundled scripts. No inline JS, no eval,
+    #                               no third party code: most XSS payloads cannot run.
+    #   style-src 'self'            Only our own stylesheet. No inline <style> tags or
+    #                               style="" attributes. (React sets styles through the
+    #                               DOM, which CSP does not restrict, so nothing breaks.)
+    #   font-src, img-src 'self'    Our fonts and images (plus small data: images).
+    #   connect-src 'self'          fetch() may only talk to this site (the contact form).
+    #   object-src 'none'           No <object> or <embed> plugins, ever.
+    #   base-uri 'none'             A <base> tag can never redirect relative URLs.
+    #   form-action 'self'          Forms can only post back to this site.
+    #   frame-ancestors 'none'      Nobody may frame the site (modern X-Frame-Options).
+    #   upgrade-insecure-requests   Any stray http:// request is upgraded to https://.
+    #   require-trusted-types-for   Trusted Types: the browser refuses raw strings in
+    #   'script'; trusted-types     DOM XSS sinks like innerHTML or eval(). With no policy
+    #   'none'                      allowed, those sinks are simply unusable site wide.
+    Content-Security-Policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'"
 
 # Built assets have a content hash in their names (index-BWIKbVj0.js). A changed file gets
 # a new name, so an old name's content never changes and can be cached for a year.

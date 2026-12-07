@@ -53,6 +53,10 @@ function validate(f: Fields): Errors {
   if (f.name.trim().length < 2) e.name = "Please share your name.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) e.email = "That email does not look quite right.";
   if (f.message.trim().length < 10) e.message = "A few more words, please (10 characters minimum).";
+  // Length caps mirror the inputs' maxLength (254 is the longest legal email address).
+  if (f.name.length > 100) e.name = "Please keep your name under 100 characters.";
+  if (f.email.length > 254) e.email = "That email is too long.";
+  if (f.message.length > 2000) e.message = "Please keep it under 2,000 characters.";
   return e;
 }
 
@@ -185,10 +189,10 @@ export function Contact() {
                 </label>
               </p>
               <div className="grid gap-5 sm:grid-cols-2">
-                {field("name", "Name", { autoComplete: "name", placeholder: "Ada Lovelace" })}
-                {field("email", "Email", { type: "email", autoComplete: "email", placeholder: "ada@company.com" })}
+                {field("name", "Name", { autoComplete: "name", placeholder: "Ada Lovelace", maxLength: 100 })}
+                {field("email", "Email", { type: "email", autoComplete: "email", placeholder: "ada@company.com", maxLength: 254 })}
               </div>
-              {field("subject", "Subject (optional)", { placeholder: "Software or security role" })}
+              {field("subject", "Subject (optional)", { placeholder: "Software or security role", maxLength: 150 })}
               <div>
                 <label htmlFor="c-message" className="label mb-2 block opacity-70">Message</label>
                 <textarea
