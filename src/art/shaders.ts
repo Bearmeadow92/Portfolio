@@ -663,10 +663,16 @@ void main() {
     body = max(body, fins);
 
     // Piston with three ring grooves, and its wrist pin.
+    // The grooves are evenly spaced, but never closer than about four and a half pixels:
+    // packed tighter, neighboring anti-aliased lines bleed into each other and the gaps
+    // look uneven as the piston slides between pixels. On small screens, where three no
+    // longer fit above the wrist pin, the lowest groove fades out instead of crowding it.
     float crown = s + 0.046;
     back = max(back, stroke(roundBox(c - vec2(0.0, s + 0.008), vec2(0.06, 0.038), 0.004), px));
+    float ringGap = clamp(px * 4.5, 0.0085, 0.013);
     for (int r = 1; r <= 3; r++) {
-      back = max(back, stroke(c.y - crown + float(r) * 0.007, px) * step(abs(c.x), 0.06) * 0.7);
+      float fits = 1.0 - smoothstep(0.026, 0.03, float(r) * ringGap);
+      back = max(back, stroke(c.y - crown + float(r) * ringGap, px) * step(abs(c.x), 0.056) * 0.7 * fits);
     }
     backHot = max(backHot, stroke(length(c - vec2(0.0, s)) - 0.011, px));
 
