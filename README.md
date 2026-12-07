@@ -62,7 +62,7 @@ Four switchable scenes, each a fragment shader written from scratch. Each scene 
 The decisions most worth reading the code for:
 
 - **The art runs on the GPU.** Each scene is one fragment shader. Per frame, the CPU uploads eight uniforms and issues a single draw call, with zero allocations.
-- **Adaptive resolution.** If frames run slow, the backdrop renders at a lower internal resolution to hold the frame rate. It stops entirely when the tab is hidden or a game window is open.
+- **Adaptive resolution.** If frames run slow, the backdrop renders at a lower internal resolution to hold the frame rate, and every scene change starts back at full resolution. It stops entirely when the tab is hidden or a game window is open.
 - **React renders state changes, not frames.** Game worlds, the cursor ring, button effects, and the scroll progress line all write straight to the DOM or to refs. A 60 fps simulation never triggers a re-render.
 - **Big O awareness.** Byte Breaker's ball tests at most four grid cells instead of every brick. Entities are deleted with O(1) swap-remove. Lookups use Maps built once at load. See the full table in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **One source of truth for color.** Scene palettes are CSS variables. Components, Tailwind utilities, and the shaders all read the same values, so a scene change is one attribute write.

@@ -66,7 +66,12 @@ There is no state library. Three patterns cover everything:
     angle is integrated on the CPU (see below).
   - *Chrome* is a raymarched signed distance field (chamfered hex prisms and a helical
     thread). Reflection lookups are offset by surface position to fake nearby studio
-    lights, which gives flat faces the gradients of a real product shot.
+    lights, which gives flat faces the gradients of a real product shot. A bounding
+    sphere lets rays that cannot hit the metal skip the raymarch, and that saved budget
+    pays for adaptive supersampling: `fwidth` of the normal finds pixels where the surface
+    turns fast (the thread), and only those take four extra samples, each intersected
+    with the tangent plane instead of marched. Lights have feathered edges, highlights
+    roll off through a filmic shoulder, and a tiny dither stops dark gradients banding.
 - **The engine** (`Backdrop.tsx`) compiles a scene's program the first time it is shown and
   caches it. Each frame uploads eight uniforms and draws one triangle. Nothing is allocated.
 - **Color** comes from CSS. Each scene's palette is a block of CSS variables in `index.css`.
