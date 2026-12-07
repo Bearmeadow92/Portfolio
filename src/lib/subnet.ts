@@ -83,26 +83,44 @@ export function cidrToMask(cidr: number): number {
 }
 
 /**
+ * Special-purpose IPv4 blocks (IANA registry, RFC 6890), most specific first, so
+ * 255.255.255.255 reports "Limited broadcast" before the wider 240.0.0.0/4 "Reserved".
+ * Each base and mask is computed once when the module loads, not on every keystroke.
+ */
+const SPECIAL_RANGES: ReadonlyArray<{ base: number; mask: number; scope: string }> = (
+  [
+    ["255.255.255.255", 32, "Limited broadcast"],
+    ["0.0.0.0", 8, "This network (unspecified)"],
+    ["10.0.0.0", 8, "Private (RFC 1918)"],
+    ["172.16.0.0", 12, "Private (RFC 1918)"],
+    ["192.168.0.0", 16, "Private (RFC 1918)"],
+    ["127.0.0.0", 8, "Loopback"],
+    ["169.254.0.0", 16, "Link-local (APIPA)"],
+    ["100.64.0.0", 10, "Carrier-grade NAT (RFC 6598)"],
+    ["192.0.2.0", 24, "Documentation (TEST-NET-1)"],
+    ["198.51.100.0", 24, "Documentation (TEST-NET-2)"],
+    ["203.0.113.0", 24, "Documentation (TEST-NET-3)"],
+    ["198.18.0.0", 15, "Benchmarking (RFC 2544)"],
+    ["224.0.0.0", 4, "Multicast"],
+    ["240.0.0.0", 4, "Reserved (future use)"],
+  ] as const
+).map(([base, bits, scope]) => ({ base: parseIp(base)!, mask: cidrToMask(bits), scope }));
+
+/**
  * Legacy address class plus the special-purpose range (private, loopback, and so on).
  *
  * Pseudocode:
  *   class = decided by the first octet (A under 128, B under 192, C under 224, ...)
- *   scope = check the reserved blocks in order (private, loopback, link-local, CGNAT,
- *           multicast); the first block that contains the address wins; else "Public"
+ *   scope = the first special block that contains the address, else "Public"
+ * An address is inside a block when masking it with the block's prefix gives the
+ * block's base address. Same trick as computing the network address. O(1): the table
+ * has a fixed 14 entries.
  */
 function classify(ip: number): { ipClass: string; scope: string } {
   const first = ip >>> 24;
   const ipClass = first < 128 ? "A" : first < 192 ? "B" : first < 224 ? "C" : first < 240 ? "D (multicast)" : "E (reserved)";
-  // An address is inside a block when masking it with the block's prefix gives the
-  // block's base address. Same trick as computing the network address.
-  const inRange = (base: string, bits: number) => ((ip & cidrToMask(bits)) >>> 0) === parseIp(base);
-  let scope = "Public";
-  if (inRange("10.0.0.0", 8) || inRange("172.16.0.0", 12) || inRange("192.168.0.0", 16)) scope = "Private (RFC 1918)";
-  else if (inRange("127.0.0.0", 8)) scope = "Loopback";
-  else if (inRange("169.254.0.0", 16)) scope = "Link-local (APIPA)";
-  else if (inRange("100.64.0.0", 10)) scope = "Carrier-grade NAT";
-  else if (first >= 224) scope = "Multicast / reserved";
-  return { ipClass, scope };
+  const match = SPECIAL_RANGES.find((r) => ((ip & r.mask) >>> 0) === r.base);
+  return { ipClass, scope: match?.scope ?? "Public" };
 }
 
 /**
@@ -120,9 +138,18 @@ function classify(ip: number): { ipClass: string; scope: string } {
  */
 export function calculateSubnet(input: string, cidrOverride?: number): SubnetInfo | null {
   // Split "ip/cidr". With no slash, cidrPart is undefined and the prefix defaults to /24.
-  const [ipPart, cidrPart] = input.split("/");
+  // More than one slash ("10.0.0.1/24/8") is malformed, not something to guess at.
+  const parts = input.split("/");
+  if (parts.length > 2) return null;
+  const [ipPart, cidrPart] = parts;
   const ip = parseIp(ipPart ?? "");
-  const cidr = cidrOverride ?? (cidrPart === undefined ? 24 : Number(cidrPart));
+  // The prefix must be plain digits. Number() alone would turn "" into 0 (so "10.0.0.1/"
+  // became a /0, the entire internet) and also accept "0x10", "1e1" and " 2 4".
+  let cidr: number;
+  if (cidrOverride !== undefined) cidr = cidrOverride;
+  else if (cidrPart === undefined) cidr = 24;
+  else if (/^\d{1,2}$/.test(cidrPart.trim())) cidr = Number(cidrPart);
+  else return null;
   if (ip === null || !Number.isInteger(cidr) || cidr < 0 || cidr > 32) return null;
 
   const mask = cidrToMask(cidr);

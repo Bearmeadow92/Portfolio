@@ -30,7 +30,9 @@ export default function CryptoKit() {
   // Which tab is open, the shared input text, the latest hash results, and the codec settings.
   const [tab, setTab] = useState<"hash" | "encode">("hash");
   const [input, setInput] = useState("Hello, world!");
-  const [hashes, setHashes] = useState<Partial<Record<HashAlgo, string>>>({});
+  // Hash results are stored with the exact input they belong to. If the input changed
+  // while the user was on the Encode tab, the old digests are not shown for the new text.
+  const [hashed, setHashed] = useState<{ input: string; values: Partial<Record<HashAlgo, string>>; error?: string }>({ input: "", values: {} });
   const [codec, setCodec] = useState<Codec>("base64");
   const [mode, setMode] = useState<"encode" | "decode">("encode");
 
@@ -40,15 +42,24 @@ export default function CryptoKit() {
     let cancelled = false;
     // Start all four hashes at once and wait for every one. Promise.all runs them
     // concurrently, so the total wait is the slowest hash, not the sum of all four.
-    Promise.all(ALGOS.map(async (a) => [a, await hash(input, a)] as const)).then((entries) => {
-      if (!cancelled) setHashes(Object.fromEntries(entries));
-    });
+    Promise.all(ALGOS.map(async (a) => [a, await hash(input, a)] as const))
+      .then((entries) => {
+        if (!cancelled) setHashed({ input, values: Object.fromEntries(entries) });
+      })
+      .catch(() => {
+        // crypto.subtle only exists on secure pages (HTTPS or localhost). Without this
+        // catch, the promise would reject silently and the rows would show "…" forever.
+        if (!cancelled) setHashed({ input, values: {}, error: "Hashing needs a secure (HTTPS) page. Web Crypto is unavailable here." });
+      });
     // Cleanup runs when the input changes again. If an older, slower hash finishes after
     // a newer one, the flag stops it from overwriting the fresh result (a race condition).
     return () => {
       cancelled = true;
     };
   }, [input, tab]);
+
+  // Only show digests that were computed for the text currently in the box.
+  const hashes = hashed.input === input ? hashed.values : {};
 
   // Encoding is synchronous and cheap, so it is derived during render instead of stored in state.
   let output = "";
@@ -65,9 +76,18 @@ export default function CryptoKit() {
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2" role="tablist">
+      <div className="flex gap-2" role="tablist" aria-label="Crypto Kit mode">
         {(["hash", "encode"] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`chip ${tab === t ? "border-accent text-accent" : ""}`}>
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            id={`ck-tab-${t}`}
+            aria-selected={tab === t}
+            aria-controls="ck-panel"
+            onClick={() => setTab(t)}
+            className={`chip ${tab === t ? "border-accent text-accent" : ""}`}
+          >
             {t === "hash" ? "# Hash" : "⇄ Encode / Decode"}
           </button>
         ))}
@@ -78,8 +98,12 @@ export default function CryptoKit() {
         <textarea id="ck-input" className="input min-h-24 resize-y" value={input} onChange={(e) => setInput(e.target.value)} spellCheck={false} />
       </div>
 
+      <div id="ck-panel" role="tabpanel" aria-labelledby={`ck-tab-${tab}`}>
       {tab === "hash" ? (
         <div className="space-y-2">
+          {hashed.error && hashed.input === input && (
+            <p className="font-mono text-sm text-bad" role="alert">{hashed.error}</p>
+          )}
           {ALGOS.map((a) => (
             <div key={a} className="panel flex items-center gap-3 p-3">
               <span className="w-16 shrink-0 font-mono text-xs text-accent">{a}</span>
@@ -93,13 +117,13 @@ export default function CryptoKit() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             {(Object.keys(codecs) as Codec[]).map((c) => (
-              <button key={c} onClick={() => setCodec(c)} aria-pressed={codec === c} className={`chip ${codec === c ? "border-accent text-accent" : ""}`}>
+              <button key={c} type="button" onClick={() => setCodec(c)} aria-pressed={codec === c} className={`chip ${codec === c ? "border-accent text-accent" : ""}`}>
                 {codecs[c].label}
               </button>
             ))}
             <span className="mx-1 text-border">|</span>
             {(["encode", "decode"] as const).map((m) => (
-              <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m} className={`chip capitalize ${mode === m ? "border-accent-2 text-accent-2" : ""}`}>
+              <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m} className={`chip capitalize ${mode === m ? "border-accent-2 text-accent-2" : ""}`}>
                 {m}
               </button>
             ))}
@@ -109,7 +133,7 @@ export default function CryptoKit() {
               <span className="font-mono text-xs text-muted">Output</span>
               <div className="flex gap-2">
                 {/* Swap feeds the output back in and flips the direction, a quick round trip check. */}
-                <button className="chip hover:text-text" disabled={!output} onClick={() => { setInput(output); setMode(mode === "encode" ? "decode" : "encode"); }}>
+                <button type="button" className="chip hover:text-text disabled:opacity-40" disabled={!output || !!error} onClick={() => { setInput(output); setMode(mode === "encode" ? "decode" : "encode"); }}>
                   ↻ Swap
                 </button>
                 <CopyButton text={output} />
@@ -123,6 +147,7 @@ export default function CryptoKit() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

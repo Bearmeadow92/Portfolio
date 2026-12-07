@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { codecs, hash, rot13, type Codec } from "./encoding";
 
 describe("codecs", () => {
-  const samples = ["Hello, world!", "Ship it 🚀", "ünïcødé ✓", ""];
+  const samples = ["Hello, world!", "Ship it 🚀", "ünïcødé ✓", "", "\uFEFFstarts with a BOM", "a+b=c & d?"];
 
   it("round trips every codec, including emoji", () => {
     for (const name of Object.keys(codecs) as Codec[]) {
@@ -28,7 +28,24 @@ describe("codecs", () => {
 
   it("throws on invalid input", () => {
     expect(() => codecs.hex.decode("abc")).toThrow();
+    expect(() => codecs.hex.decode("zz")).toThrow();
+    expect(() => codecs.hex.decode("hello")).toThrow();
     expect(() => codecs.binary.decode("0102")).toThrow();
+    expect(() => codecs.base64.decode("a")).toThrow("not valid Base64");
+    expect(() => codecs.url.decode("100%")).toThrow();
+    // Valid hex, but 0xff is never valid UTF-8.
+    expect(() => codecs.hex.decode("ff")).toThrow("UTF-8");
+  });
+
+  it("accepts common real world formats", () => {
+    expect(codecs.hex.decode("0x68 0x69")).toBe("hi");
+    expect(codecs.hex.decode("\\x68\\x69")).toBe("hi");
+    expect(codecs.hex.decode("68:69")).toBe("hi");
+    // URL-safe Base64 (JWT style) without padding: "??>" is "Pz8-" there, "Pz8+" normally.
+    expect(codecs.base64.decode("Pz8-")).toBe("??>");
+    expect(codecs.base64.decode("aGk")).toBe("hi");
+    expect(codecs.base64.decode("aG\nk=")).toBe("hi");
+    expect(codecs.url.decode("hello+world%21")).toBe("hello world!");
   });
 });
 

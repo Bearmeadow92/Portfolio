@@ -1,7 +1,7 @@
 /**
  * @file Copy to clipboard button with brief "Copied" feedback.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * Copies text with the async Clipboard API and shows brief feedback.
@@ -14,6 +14,10 @@ import { useState } from "react";
  */
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
+  // The pending "reset label" timer, so a second click restarts it instead of stacking
+  // timers (which made the label flip back early), and unmounting cancels it.
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   const copy = async () => {
     try {
@@ -22,14 +26,16 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
       await navigator.clipboard.writeText(text);
       setCopied(true);
       // Show the confirmation briefly, then return to the normal label.
-      setTimeout(() => setCopied(false), 1400);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1400);
     } catch {
       /* clipboard blocked, nothing to do */
     }
   };
 
   return (
-    <button type="button" onClick={copy} disabled={!text} className="chip shrink-0 hover:border-accent hover:text-accent disabled:opacity-40">
+    // aria-label gives icon-only labels like "⧉" a spoken name, and announces "Copied".
+    <button type="button" onClick={copy} disabled={!text} aria-label={copied ? "Copied" : label === "Copy" ? undefined : "Copy to clipboard"} className="chip shrink-0 hover:border-accent hover:text-accent disabled:opacity-40">
       {copied ? "✓ Copied" : label}
     </button>
   );

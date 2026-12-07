@@ -37,11 +37,18 @@ export default function PasswordLab() {
   // Analysis is O(n) in password length, and memoized so it only reruns when the input changes.
   const report = useMemo(() => analyzePassword(password), [password]);
 
-  /** Adds or removes a character set from the generator options. */
+  /**
+   * Adds or removes a character set from the generator options. The last remaining set
+   * cannot be turned off: with nothing selected the generator would quietly fall back to
+   * lowercase while every toggle looked off, which is confusing.
+   */
   const toggleSet = (key: CharsetKey) =>
     // Functional update (prev => next) so rapid clicks always build on the latest list.
     // A plain array is fine here: there are only four sets, so includes() is effectively O(1).
-    setSets((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+    setSets((prev) => {
+      if (!prev.includes(key)) return [...prev, key];
+      return prev.length > 1 ? prev.filter((k) => k !== key) : prev;
+    });
 
   return (
     <div className="space-y-5">
@@ -60,7 +67,7 @@ export default function PasswordLab() {
             autoComplete="off"
             spellCheck={false}
           />
-          <button type="button" className="chip hover:text-text" onClick={() => setVisible((v) => !v)} aria-pressed={visible}>
+          <button type="button" className="chip hover:text-text" onClick={() => setVisible((v) => !v)} aria-pressed={visible} aria-label={visible ? "Hide password" : "Show password"}>
             {visible ? "Hide" : "Show"}
           </button>
           <CopyButton text={password} />
@@ -111,7 +118,9 @@ export default function PasswordLab() {
               key={k}
               onClick={() => toggleSet(k)}
               aria-pressed={sets.includes(k)}
-              className={`chip ${sets.includes(k) ? "border-accent text-accent" : ""}`}
+              // Disabled when it is the only set left, so at least one is always on.
+              disabled={sets.length === 1 && sets.includes(k)}
+              className={`chip disabled:cursor-not-allowed ${sets.includes(k) ? "border-accent text-accent" : ""}`}
             >
               {SET_LABELS[k]}
             </button>

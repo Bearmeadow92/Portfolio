@@ -59,7 +59,27 @@ describe("calculateSubnet", () => {
   });
 
   it("rejects invalid prefixes", () => {
-    expect(calculateSubnet("10.0.0.1/33")).toBeNull();
-    expect(calculateSubnet("10.0.0.1/abc")).toBeNull();
+    for (const bad of ["10.0.0.1/33", "10.0.0.1/abc", "10.0.0.1/", "10.0.0.1/24/8", "10.0.0.1/0x10", "10.0.0.1/1e1", "10.0.0.1/-1", "10.0.0.1/2 4"]) {
+      expect(calculateSubnet(bad)).toBeNull();
+    }
+  });
+
+  it("defaults to /24 and tolerates spaces around the prefix", () => {
+    expect(calculateSubnet("10.0.0.1")!.cidr).toBe(24);
+    expect(calculateSubnet("10.0.0.1/ 16")!.cidr).toBe(16);
+  });
+
+  it("labels special-purpose ranges", () => {
+    const scope = (ip: string) => calculateSubnet(`${ip}/32`)!.scope;
+    expect(scope("255.255.255.255")).toBe("Limited broadcast");
+    expect(scope("0.0.0.0")).toBe("This network (unspecified)");
+    expect(scope("127.0.0.1")).toBe("Loopback");
+    expect(scope("169.254.1.1")).toBe("Link-local (APIPA)");
+    expect(scope("100.64.3.7")).toContain("Carrier-grade NAT");
+    expect(scope("192.0.2.10")).toContain("Documentation");
+    expect(scope("198.19.0.1")).toContain("Benchmarking");
+    expect(scope("239.1.1.1")).toBe("Multicast");
+    expect(scope("250.0.0.1")).toContain("Reserved");
+    expect(scope("172.32.0.1")).toBe("Public");
   });
 });
