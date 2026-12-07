@@ -80,7 +80,7 @@ export function Navbar() {
   return (
     <header className={`fixed inset-x-0 top-0 z-50 transition-colors duration-300 ${scrolled || menuOpen ? "border-b border-border bg-bg" : "border-b border-transparent"}`}>
       <nav className="mx-auto flex max-w-[1400px] items-center gap-6 px-5 py-4 sm:px-10" aria-label="Main">
-        <a href="#home" className="font-display text-xl font-medium tracking-tight tracking-tight" aria-label={`${profile.name}, back to top`}>
+        <a href="#home" className="font-display text-xl font-medium tracking-tight" aria-label={`${profile.name}, back to top`}>
           {profile.name}
           <span className="text-accent">.</span>
         </a>

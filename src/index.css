@@ -397,9 +397,17 @@
 }
 
 /* Hero headline: each line rises out from behind a mask. */
+/*
+  The headline sets lines tighter than the font's own height (line-height 0.94), so a
+  clip box the size of the line would slice off descenders (the tails of g, y, p). The
+  padding grows the clip box downward to fit them, and the matching negative margin gives
+  the space back, so the lines keep their tight spacing.
+*/
 .rise {
   display: block;
   overflow: hidden;
+  padding-bottom: 0.18em;
+  margin-bottom: -0.18em;
 }
 .rise > span {
   display: block;
@@ -408,7 +416,8 @@
 }
 @keyframes rise {
   from {
-    transform: translateY(105%);
+    /* Start fully below the (padded) clip box, so nothing peeks out before it rises. */
+    transform: translateY(calc(100% + 0.25em));
   }
 }
 
@@ -488,5 +497,9 @@ dialog::backdrop {
     animation: none;
     flex-wrap: wrap;
     width: auto;
+  }
+  /* The second copy only exists to make the loop seamless. Still, it would repeat the list. */
+  .marquee > :nth-child(2) {
+    display: none;
   }
 }
