@@ -16,6 +16,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { applyScene, getScene } from "./lib/scene";
+// Fonts are bundled and served from this site, not loaded from Google Fonts. That keeps
+// visitors' IP addresses from going to a third party on every page view, and lets the
+// Content Security Policy allow fonts from 'self' only.
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./index.css";
 
 // Step 2: set the scene before the first paint.

@@ -1,0 +1,12 @@
+# Found a security issue on this site? Thank you for looking.
+# Please email me with the details and how to reproduce it, and give me a reasonable
+# chance to fix it before sharing it publicly. This is a personal portfolio, so there
+# is no bug bounty, but every good-faith report gets a sincere thank you and credit
+# if you would like it.
+#
+# Format: RFC 9116 (https://www.rfc-editor.org/rfc/rfc9116)
+
+Contact: mailto:jadamsfletcher@gmail.com
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://jesseportfolio555.netlify.app/.well-known/security.txt

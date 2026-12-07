@@ -1,0 +1,24 @@
+# Dependabot opens pull requests when a dependency or a GitHub Action has an update, so
+# security fixes arrive without anyone having to remember to check. [OWASP A06]
+#
+# cooldown: brand new releases wait a week before Dependabot proposes them. Most
+# malicious package versions are caught and pulled within days, so waiting a little is
+# a cheap shield against supply chain attacks. Security fixes are not delayed.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      # One pull request for all minor and patch updates, instead of one per package.
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

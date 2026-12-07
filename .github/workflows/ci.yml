@@ -4,7 +4,8 @@
 # What it does, step by step:
 #   1. Check out the code onto a fresh Ubuntu machine.
 #   2. Install Node 22 (the same version Netlify uses, see netlify.toml).
-#   3. Install the exact dependency versions from package-lock.json (`npm ci`).
+#   3. Install the exact dependency versions from package-lock.json (`npm ci`), then
+#      fail on any known high or critical vulnerability (`npm audit`).
 #   4. Type check, run the unit tests, then do a full production build.
 # If any step fails, the whole run fails and the pull request shows a red X.
 name: CI
@@ -14,20 +15,35 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege: this workflow only reads the code. By default the job's GitHub token
+# could also write to the repository, which a compromised step could abuse. [OWASP A01]
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # Step 1: get the repository's files onto the build machine.
-      - uses: actions/checkout@v4
+      # Actions are pinned to a full commit SHA, not a tag. A tag like v4 can be moved to
+      # different code by whoever controls it (this is how the 2025 tj-actions supply chain
+      # attack spread); a commit SHA cannot change. Dependabot keeps the pins current.
+      # Step 1: get the repository's files onto the build machine. persist-credentials:
+      # false keeps the token out of .git/config, where later steps could read it.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       # Step 2: install Node, and cache downloaded npm packages between runs for speed.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
       # Step 3: `npm ci` installs exactly what the lockfile says, never newer versions,
       # so CI tests the same code a teammate would get.
       - run: npm ci
+      # Step 3b: fail the build if any dependency has a known high or critical
+      # vulnerability (OWASP A06, vulnerable and outdated components).
+      - name: Dependency audit
+        run: npm audit --audit-level=high
       # Step 4a: TypeScript checks every type without producing output files.
       - name: Type check
         run: npm run typecheck

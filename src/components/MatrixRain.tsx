@@ -56,7 +56,7 @@ export function MatrixRain() {
       // Fade the previous frame slightly instead of clearing it. This creates the trails.
       ctx.fillStyle = "rgba(0, 0, 0, 0.08)";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.font = `${size}px 'Geist Mono', monospace`;
+      ctx.font = `${size}px 'Geist Mono Variable', monospace`;
       drops.forEach((row, col) => {
         const ch = GLYPHS[Math.floor(Math.random() * GLYPHS.length)]!;
         ctx.fillStyle = Math.random() > 0.95 ? "#ffffff" : color;

@@ -363,7 +363,7 @@ export function updatePopups(list: Popup[], dt: number) {
 
 // Draws each popup at its position, fading out over its final half second.
 export function drawPopups(ctx: CanvasRenderingContext2D, list: Popup[]) {
-  ctx.font = "bold 14px 'Geist Mono', monospace";
+  ctx.font = "bold 14px 'Geist Mono Variable', monospace";
   ctx.textAlign = "center";
   for (const p of list) {
     ctx.globalAlpha = Math.min(p.life * 2, 1);

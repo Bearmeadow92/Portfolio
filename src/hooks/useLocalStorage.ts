@@ -10,21 +10,26 @@ import { useCallback, useEffect, useState } from "react";
  *
  * Usage is the same as useState: const [value, setValue, reset] = useLocalStorage(key, initial)
  *
+ * Saved data is untrusted (anyone can edit it in DevTools), so pass `sanitize` to check
+ * it on load. It receives whatever JSON.parse produced and returns a value of the right
+ * shape, or null to fall back to `initial`. See src/lib/sanitize.ts.
+ *
  * Pseudocode:
- *   first render: value = parse(localStorage[key]) if it exists, else `initial`
+ *   first render: value = sanitize(parse(localStorage[key])) if it exists and passes,
+ *                 else `initial`
  *   whenever value changes: localStorage[key] = JSON of value
  *   reset(): set value back to `initial`
  */
-export function useLocalStorage<T>(key: string, initial: T) {
+export function useLocalStorage<T>(key: string, initial: T, sanitize?: (raw: unknown) => T | null) {
   // Lazy initializer: the function runs only on the first render, so localStorage is
   // read once, not on every re-render.
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = window.localStorage.getItem(key);
-      // Note the cast: JSON.parse returns `any`, so data that a user edited by hand could
-      // be the wrong shape. Callers that load complex saves (like the Firewall Defender
-      // research lab) validate the value before trusting it.
-      return raw === null ? initial : (JSON.parse(raw) as T);
+      if (raw === null) return initial;
+      const parsed: unknown = JSON.parse(raw);
+      if (!sanitize) return parsed as T;
+      return sanitize(parsed) ?? initial;
     } catch {
       return initial;
     }

@@ -27,7 +27,7 @@ import {
 } from "./rules";
 
 // One monospace font for every label, and a helper that builds a canvas font string.
-const MONO = "'Geist Mono', ui-monospace, monospace";
+const MONO = "'Geist Mono Variable', ui-monospace, monospace";
 const font = (size: number, weight = 500) => `${weight} ${size}px ${MONO}`;
 
 /* -------------------------------------------------------------------------- */
