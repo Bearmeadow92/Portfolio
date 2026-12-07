@@ -10,7 +10,7 @@ My part was the product side and the review side. I chose what to build (the fou
 
 Because the code was AI written, it is commented heavily on purpose. Every file opens with a header explaining its job, and the tricky parts (the shaders, the game simulations, the math) explain how and why they work, so anyone reviewing the repo, me included, can follow it. Most functions also carry a short "Pseudocode:" block that walks through the logic step by step in plain language before the real code starts.
 
-The page itself is almost empty: large type, hairlines, and space. All of the color and movement comes from a generative backdrop written in GLSL that reacts to your cursor. On top of it sit four working tools, four playable games, and a real terminal.
+The page itself is almost empty: large type, hairlines, and space. All of the color and movement comes from a generative backdrop written in GLSL that reacts to your cursor. On top of it sit four working tools, four playable games, two live websites, and a real terminal.
 
 ## What is on it
 
@@ -42,6 +42,15 @@ Four switchable scenes, each a fragment shader written from scratch. Each scene 
 | **Signal Hunt** | A SOC analyst game. Logs stream past during a night shift in real formats (syslog, nginx, Windows Security events, Sysmon, Suricata), with eight attacks hidden inside, each stage tagged with its MITRE ATT&CK technique: SSH brute force, web exploits, phishing to ransomware, SQL injection, insider theft, account takeover, a worm, and a password spray. Flag the suspicious lines, search and pivot through the shift's history like a SIEM, then choose the response that fits (block the IP, isolate the host, disable the account, or reset the password). The wrong call costs points and gives the attacker time. A live dashboard shows a network map of the attacker's path, a threat gauge, an events graph, and mean time to contain. Fully keyboard playable. |
 | **Byte Breaker** | A brick breaker with eight hand-built levels, explosive chain reactions, lasers, fireballs, and multi ball. |
 | **Cipher Memory** | Match programming symbols across three tiers, with streaks, a limited peek power, and a mode where cards trade places. Fully keyboard accessible. |
+
+### Live sites
+
+Real websites I run on their own domains, shown as screenshot cards under Work.
+
+| Site | What it is |
+| --- | --- |
+| **[NextGenTechnologist](https://nextgentechnology.com)** | My blog and community helping people break into IT and cybersecurity, with a resource library, an animated network backdrop, and an admin login for publishing posts. |
+| **[Sacred Stretch Yoga](https://sacredstretchyoga.com)** | A yoga site for my fiancé, with a drifting constellation backdrop and an admin login so new content goes up without code. |
 
 ### Interface details
 
