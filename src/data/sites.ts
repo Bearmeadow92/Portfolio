@@ -22,7 +22,7 @@ export interface LiveSite {
 export const liveSites: readonly LiveSite[] = [
   {
     name: "NextGenTechnologist",
-    url: "https://nextgentechnology.com",
+    url: "https://nextgentechnologist.com",
     tag: "My blog and community",
     blurb:
       "A community helping people break into IT and cybersecurity, one step at a time. It has a blog, a resource library, and books and gear picks, over an animated network backdrop. An admin login lets me publish new posts without touching code.",

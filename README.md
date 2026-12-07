@@ -49,7 +49,7 @@ Real websites I run on their own domains, shown as screenshot cards under Work.
 
 | Site | What it is |
 | --- | --- |
-| **[NextGenTechnologist](https://nextgentechnology.com)** | My blog and community helping people break into IT and cybersecurity, with a resource library, an animated network backdrop, and an admin login for publishing posts. |
+| **[NextGenTechnologist](https://nextgentechnologist.com)** | My blog and community helping people break into IT and cybersecurity, with a resource library, an animated network backdrop, and an admin login for publishing posts. |
 | **[Sacred Stretch Yoga](https://sacredstretchyoga.com)** | A yoga site for my fiancé, with a drifting constellation backdrop and an admin login so new content goes up without code. |
 
 ### Interface details
