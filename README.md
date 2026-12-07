@@ -109,7 +109,7 @@ Other scripts:
 
 All personal content lives in one place, so you never have to dig through components:
 
-- `src/data/profile.ts`: name, headline, bio, off-the-clock notes, and links (**update LinkedIn and email before deploying**)
+- `src/data/profile.ts`: name, headline, bio, off-the-clock notes, and links (update these if your links change)
 - `src/data/skills.ts`: skills, each with a one line note
 - `src/data/timeline.ts`: the path shown in the About section
 - `src/data/catalog.ts`: the tools and games listed in Work

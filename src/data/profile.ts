@@ -20,7 +20,7 @@ export const profile = {
   links: {
     github: "https://github.com/Bearmeadow92",
     /** Leave empty to hide the LinkedIn link. Add the full profile URL to show it. */
-    linkedin: "",
+    linkedin: "https://www.linkedin.com/in/jesse-fletcher-083905165/",
     /** Leave empty to hide the email link in the Contact section. */
     email: "jadamsfletcher@gmail.com",
   },
