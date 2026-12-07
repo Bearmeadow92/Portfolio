@@ -262,6 +262,13 @@ export function Backdrop() {
         if (fade === 0) {
           active = programFor(nextScene);
           nextScene = null;
+          // Each scene gets a fresh chance at full resolution. A heavy scene that forced
+          // the quality down should not leave every other scene blurry for the session.
+          if (quality > 0) {
+            quality = 0;
+            resize();
+          }
+          frames = slowFrames = 0;
         }
       } else if (fade < 1) {
         fade = reduced ? 1 : Math.min(1, fade + dt * 3);

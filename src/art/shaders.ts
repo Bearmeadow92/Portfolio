@@ -925,7 +925,13 @@ void main() {
  * the thread (it turns as it travels, so it stays in the thread), and a click spins it.
  * The metal reflects a procedural studio: hard edged softboxes for crisp highlights, and
  * a rim light that slowly cycles through colors. The washer sits on the head side of the
- * nut, rays that graze an edge blend it smoothly, and the thread has a true V profile.
+ * nut, and the thread has a true V profile.
+ *
+ * How it stays smooth and sharp: a bounding sphere lets rays that cannot hit the metal
+ * skip the raymarch, and supersampling is adaptive: flat faces take one exact sample, while
+ * the thread and rounded edges (where glints shimmer) take five, and outlines blend by
+ * coverage. Lights have feathered edges, highlights roll off through a filmic
+ * shoulder instead of clipping, and a tiny dither keeps the dark gradients from banding.
  */
 const CHROME = `
 const float PITCH = 0.06; // Thread pitch: how far the nut travels per full turn.
@@ -1025,81 +1031,156 @@ vec3 rimColor() {
 
 // The studio the metal reflects. Flat faces of a hex reflect a whole region of this, so
 // every element is graded (never one flat color): that is what makes faces read as
-// polished metal instead of painted plastic.
+// polished metal instead of painted plastic. Every light has a soft, rolled off edge.
+// A hard edge looks crisp on a flat face, but on the curved thread it turns into a
+// shimmer of on/off pixels, which reads as grain.
 vec3 environment(vec3 d) {
-  // Dark studio walls: a vertical gradient with a bright horizon band.
+  // Dark studio walls: a vertical gradient with a soft bright horizon band.
   float y = d.y;
-  vec3 color = mix(u_bg * 0.5, u_ink * 0.16, smoothstep(-0.4, 0.9, y));
-  color += u_ink * 0.22 * exp(-abs(y - 0.05) * 14.0);
-  // Overhead softbox: crisp edges, brighter toward its center.
-  float topBox = smoothstep(0.58, 0.62, y) * smoothstep(0.62, 0.55, abs(d.x));
-  color += u_ink * topBox * (0.9 + 0.8 * smoothstep(0.62, 0.95, y));
-  // Tall strip light on the left, graded top to bottom.
-  float leftStrip = smoothstep(-0.7, -0.74, d.x) * smoothstep(0.55, 0.45, abs(y - 0.1));
-  color += u_ink * leftStrip * (0.5 + 0.7 * smoothstep(-0.4, 0.6, y));
+  vec3 color = mix(u_bg * 0.6, u_ink * 0.2, smoothstep(-0.5, 0.9, y));
+  color += u_ink * 0.24 * exp(-abs(y - 0.05) * 10.0);
+  // A huge, dim fill card on the right, so the dark faces still show a smooth gradient
+  // (real chrome is never a flat black void: it always mirrors something).
+  color += u_ink * 0.2 * smoothstep(-0.3, 0.9, d.x) * smoothstep(-0.7, 0.5, y);
+  // A wide diffuser beside the camera, like a product photographer's. Faces that turn
+  // toward the viewer mirror it as a soft gradient instead of a black void.
+  color += u_ink * 0.3 * pow(max(dot(d, normalize(vec3(0.6, -0.15, -0.8))), 0.0), 8.0);
+  // Overhead softbox: a rounded rectangle with a feathered edge, hottest at its center.
+  float topBox = smoothstep(0.5, 0.64, y) * smoothstep(0.66, 0.48, abs(d.x));
+  color += u_ink * topBox * (1.0 + 1.1 * smoothstep(0.62, 0.97, y));
+  // Tall strip light on the left, graded top to bottom with a feathered edge.
+  float leftStrip = smoothstep(-0.62, -0.78, d.x) * smoothstep(0.6, 0.4, abs(y - 0.1));
+  color += u_ink * leftStrip * (0.55 + 0.8 * smoothstep(-0.4, 0.6, y));
+  // Key light: a small hot spot with a wide soft halo. The halo is what reads as gloss.
+  float key = max(dot(d, normalize(vec3(0.45, 0.65, -0.6))), 0.0);
+  color += u_ink * (pow(key, 300.0) * 3.0 + pow(key, 20.0) * 0.45);
   // Floor: a faint graded reflection.
-  color += u_ink * 0.06 * smoothstep(-0.2, -0.9, y);
+  color += u_ink * 0.07 * smoothstep(-0.2, -0.9, y);
   return color;
+}
+
+// Filmic shoulder: values below 0.75 pass through untouched, brighter ones roll smoothly
+// toward 1 instead of clipping. The slope is continuous at the knee, so there is no band
+// where the curve bends, and highlights glow instead of flattening into white patches.
+vec3 shoulder(vec3 c) {
+  const float knee = 0.75;
+  vec3 over = max(c - knee, 0.0);
+  return min(c, vec3(knee)) + (1.0 - knee) * (1.0 - exp(-over / (1.0 - knee)));
+}
+
+// Where a ray enters and leaves a sphere at the origin, or (-1, -1) if it misses.
+// The whole assembly fits inside one, so rays that miss it skip the raymarch entirely.
+vec2 sphereSpan(vec3 ro, vec3 rd, float radius) {
+  float b = dot(ro, rd);
+  float h = b * b - dot(ro, ro) + radius * radius;
+  if (h < 0.0) return vec2(-1.0);
+  h = sqrt(h);
+  return vec2(-b - h, -b + h);
+}
+
+// The color of the metal where a ray hits it, given the surface normal there.
+// Pseudocode: fresnel (edges reflect more) -> reflect -> look up the studio (nudged by
+// position so faces get gradients) -> add the color cycling rim kicker and the click
+// flash -> darken creases with ambient occlusion -> soft highlight shoulder.
+vec3 shadeMetal(vec3 p, vec3 n, vec3 rd, float ao) {
+  float nv = clamp(dot(n, -rd), 0.0, 1.0);
+  float fresnel = pow(1.0 - nv, 4.0) * 0.85;
+  vec3 r = reflect(rd, n);
+  // Near-field trick: a flat mirror face reflecting lights at infinity shows one flat
+  // color. Offsetting the lookup by the surface position makes the studio lights behave
+  // as if they were close, so each face picks up a gradient like a real product shot.
+  vec3 lookup = normalize(r + p * 0.42);
+  vec3 metal = environment(lookup) * (0.66 + 0.34 * fresnel);
+  // The colored rim light catches only grazing edges facing it, like a real kicker light.
+  float kicker = smoothstep(0.4, 0.95, lookup.x) * fresnel;
+  metal += rimColor() * kicker * 1.4;
+  metal += rimColor() * u_pulse * 0.25 * fresnel; // Clicks flash the edges.
+  metal *= 0.35 + 0.65 * ao;
+  return shoulder(metal);
 }
 
 // Pseudocode for one pixel of the Chrome scene:
 //   cast a ray from the camera through this pixel
-//   raymarch: step by 0.75 x the distance to the metal, up to 160 steps
-//     remember how close the ray came, for soft anti-aliased edges on a miss
-//   coverage = 1 on a hit, fading to 0 for rays that missed by about a pixel
-//   on the metal:
-//     normal, fresnel (edges reflect more), reflection direction
-//     look up the studio in that direction (nudged by position so faces get gradients)
-//     add the color cycling rim light on grazing edges, and a flash on clicks
-//     darken creases with ambient occlusion
-//   blend with the background by coverage, then by presence()
+//   it misses the bounding sphere? -> background (no raymarch at all)
+//   raymarch inside the sphere, remembering how close the ray came to the metal
+//   hit -> shade it (one sample)
+//   how fast does the surface normal change between this pixel and its neighbors?
+//   (the GPU computes neighbors together, so fwidth() gives that for free)
+//   fast (the thread, rounded edges) -> add four more rays spread inside the pixel and
+//     average all five: smooth glints instead of shimmer
+//   slow (flat hex faces) -> one sample is already exact, so skip the extra work
+//   a near miss (the outline) -> blend the metal in by how much of the pixel it covers
+//   add a whisper of dither so dark gradients never band, then blend by presence()
 void main() {
   float pres = presence();
   vec2 uv = toUv(gl_FragCoord.xy) - focus();
   vec3 ro = vec3(0.0, 0.1, -5.4);
   vec3 rd = normalize(vec3(uv, 1.75));
-  // Angular size of one pixel, used to soften silhouettes instead of leaving stair steps.
+  // Angular size of one pixel, used to tell a near miss (an edge) from empty space.
   float pixel = 1.6 / (u_res.y * 1.75);
 
-  float dist = 0.0;
-  float hit = 0.0;
-  // While marching, remember where the ray came closest to the metal (relative to the
-  // pixel's footprint). Rays that just miss still give partial coverage at the edge.
-  float bestRatio = 1e3;
-  float bestDist = 0.0;
-  for (int i = 0; i < 160; i++) {
-    float d = scene(ro + rd * dist);
-    float ratio = d / (pixel * dist);
-    if (ratio < bestRatio) { bestRatio = ratio; bestDist = dist; }
-    if (d < 0.0005 * (1.0 + dist)) { hit = 1.0; break; }
-    dist += d * 0.75; // Shorter steps: the thread makes the distance field inexact.
-    if (dist > 8.0) break;
-  }
-  if (hit < 0.5) dist = bestDist;
-  // Coverage fades from solid at the surface to nothing one pixel away from it.
-  float coverage = hit > 0.5 ? 1.0 : 1.0 - smoothstep(0.0, 1.0, bestRatio);
-
   vec3 color = u_bg;
-  if (coverage > 0.0) {
-    vec3 p = ro + rd * dist;
-    vec3 n = normalAt(p, dist);
-    // Pow 4 fresnel at razor grazing angles flickers pixel to pixel. Easing n.v a little
-    // keeps the rim bright but smooth.
-    float nv = clamp(dot(n, -rd), 0.0, 1.0);
-    float fresnel = pow(1.0 - nv, 4.0) * 0.85;
-    vec3 r = reflect(rd, n);
-    // Near-field trick: a flat mirror face reflecting lights at infinity shows one flat
-    // color. Offsetting the lookup by the surface position makes the studio lights behave
-    // as if they were close, so each face picks up a gradient like a real product shot.
-    vec3 lookup = normalize(r + p * 0.42);
-    vec3 metal = environment(lookup) * (0.62 + 0.38 * fresnel);
-    // The colored rim light catches only grazing edges facing it, like a real kicker light.
-    float kicker = smoothstep(0.45, 0.95, lookup.x) * fresnel;
-    metal += rimColor() * kicker * 1.4;
-    metal += rimColor() * u_pulse * 0.25 * fresnel; // Clicks flash the edges.
-    metal *= 0.35 + 0.65 * occlusion(p, n);
-    color = mix(u_bg, metal, coverage);
+  vec3 normal = vec3(0.0); // Stays zero on a miss, so edges register as a big change.
+  vec2 span = sphereSpan(ro, rd, 1.15);
+  float hitT = -1.0;
+  float bestRatio = 1e3;
+  float bestT = 0.0;
+  float ao = 1.0;
+  if (span.y > 0.0) {
+    float t = max(span.x, 0.0);
+    bestT = t;
+    for (int i = 0; i < 128; i++) {
+      float d = scene(ro + rd * t);
+      float ratio = d / (pixel * t);
+      if (ratio < bestRatio) { bestRatio = ratio; bestT = t; }
+      if (d < 0.0004 * (1.0 + t)) { hitT = t; break; }
+      t += d * 0.75; // Shorter steps: the thread makes the distance field inexact.
+      if (t > span.y) break;
+    }
+    if (hitT > 0.0) {
+      // Two exact steps land the point right on the surface, so normals stay smooth.
+      hitT += scene(ro + rd * hitT);
+      hitT += scene(ro + rd * hitT);
+      vec3 p = ro + rd * hitT;
+      normal = normalAt(p, hitT);
+      ao = occlusion(p, normal);
+      color = shadeMetal(p, normal, rd, ao);
+    }
   }
+
+  // Called outside every branch, as derivatives require. Large on the thread and rounded
+  // edges, near zero across a flat face.
+  float wobble = length(fwidth(normal));
+  if (hitT > 0.0 && wobble > 0.12) {
+    // Rotated grid offsets, in pixels: four samples, no two in a row or column.
+    vec2 offsets[4] = vec2[4](vec2(0.125, 0.375), vec2(-0.375, 0.125), vec2(-0.125, -0.375), vec2(0.375, -0.125));
+    // Within one pixel the surface is all but flat, so instead of marching each extra
+    // ray, intersect it with the tangent plane at the center hit (a few multiplies) and
+    // read the true normal there. Only the normal changes fast on the thread, and that
+    // is exactly what gets sampled.
+    vec3 p = ro + rd * hitT;
+    vec3 sum = color;
+    for (int s = 0; s < 4; s++) {
+      vec3 srd = normalize(vec3(toUv(gl_FragCoord.xy + offsets[s]) - focus(), 1.75));
+      float facing = dot(srd, normal);
+      // A ray almost parallel to the plane has no stable intersection: reuse the center.
+      if (facing > -0.05) { sum += color; continue; }
+      float st = dot(p - ro, normal) / facing;
+      vec3 sp = ro + srd * st;
+      sum += shadeMetal(sp, normalAt(sp, st), srd, ao);
+    }
+    color = sum * 0.2;
+  } else if (hitT < 0.0 && bestRatio < 1.0) {
+    // Silhouette: the ray just missed. Shade the closest point it passed and blend it in
+    // by how much of the pixel the metal would cover (solid at the surface, nothing one
+    // pixel away). Far cheaper than extra rays, and just as smooth on an outline.
+    vec3 p = ro + rd * bestT;
+    vec3 n = normalAt(p, bestT);
+    color = mix(u_bg, shadeMetal(p, n, rd, occlusion(p, n)), 1.0 - smoothstep(0.0, 1.0, bestRatio));
+  }
+  // Dither by a fraction of one 8-bit step. Smooth dark gradients otherwise show bands,
+  // which read as grain on a near black background.
+  color += (hash(gl_FragCoord.xy + fract(u_time) * 61.0) - 0.5) / 255.0;
   outColor = vec4(mix(u_bg, color, pres), 1.0);
 }`;
 
