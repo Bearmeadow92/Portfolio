@@ -26,9 +26,9 @@ export const profile = {
   },
   about: {
     /** Set large, so keep it to a sentence or two. */
-    lead: "My path into tech started in the classroom, and I have kept building ever since. I want to make software that is secure from the first line, and help the next person find their way in.",
+    lead: "My path into tech started behind my desk, behind the computer, surviving virtual classrooms while earning my B.S. in Cybersecurity, and I have been building ever since. I want to make software that is secure from the first line, and help the next person find their way in.",
     body: [
-      "It started with my B.S. in Cybersecurity at Southern New Hampshire University, which I finished in May 2026. The coursework taught me the fundamentals, and it also taught me a habit I still lean on. Dig until you truly understand how something works, then ask how it could break.",
+      "I finished that degree at Southern New Hampshire University in May 2026. The coursework taught me the fundamentals, and it also taught me a habit I still lean on. Dig until you truly understand how something works, then ask how it could break.",
       "Right now I am job hunting full time and still learning every day. My home lab keeps my skills sharp between applications. Whatever I build, I think about how it could fail before it ships, so the people using it never have to. Validate the input, limit the access, plan for the bad day.",
       "The part I care about most is people. I love helping folks who are just starting out, whether that is a confusing lab, a stubborn bug, or a career question. Getting into tech is a lot less scary when someone has your back, and I want to be that person.",
     ],
