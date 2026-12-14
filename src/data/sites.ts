@@ -25,8 +25,8 @@ export const liveSites: readonly LiveSite[] = [
     url: "https://nextgentechnologist.com",
     tag: "My blog and community",
     blurb:
-      "A community helping people break into IT and cybersecurity, one step at a time. It has a blog, a resource library, and books and gear picks, over an animated network backdrop. An admin login lets me publish new posts without touching code.",
-    image: { src: "/sites/nextgentechnologist.webp", width: 1200, height: 492, alt: "NextGenTechnologist homepage: Empowering the Next Generation of Technologists" },
+      "Learn tech at your own pace. Friendly guides, short explainer videos, and a Discord community for anyone getting into tech or curious how it works, plus a resource library and books and gear picks. An admin login lets me publish new posts without touching code.",
+    image: { src: "/sites/nextgentechnologist.webp", width: 1200, height: 492, alt: "NextGenTechnologist homepage: Learn tech at your own pace, beside the newest explainer video" },
   },
   {
     name: "Sacred Stretch Yoga",
